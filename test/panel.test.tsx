@@ -1,20 +1,21 @@
 // The panel over the photo's curves: darktable's color zones controls, the
-// tabs that pick the curve to edit, the presets, and the graph's gestures
-// (drag a node, drag in empty space to add one there, Ctrl+click to add one
-// on the curve, right-click to remove, Ctrl+right-click to flatten,
-// double-click to reset, arrow keys to nudge, and edit by area). Every
-// gesture is one undo step; drags write the bag live and commit on release.
+// tabs that pick the curve to edit, the presets, the graph on core's
+// node-curve editor (what it is handed, and what its gestures write), and
+// edit by area over it. Every gesture is one undo step; drags write the bag
+// live and commit on release.
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { AREA_RADIUS } from "../src/curve-edit";
-import { INSET, plotGeometry } from "../src/graph-model";
+import { AREA_RADIUS, MIN_X_DISTANCE } from "../src/curve-edit";
+import { BASE_LCH, PLOT_ASPECT, axisBackground, backgroundCells, pickedSpan } from "../src/graph-model";
 import { activate } from "../src/index";
 import {
   CHANNELS,
   DEFAULT_PARAMS,
   INTERPOLATIONS,
+  MAX_NODES,
   MODES,
+  curveOf,
   defaultCurve,
   resetParams,
   withCurve,
@@ -23,16 +24,11 @@ import {
   type Params,
 } from "../src/model";
 import { ColourZonesPanel } from "../src/Panel";
-import { bagPatch, readParams } from "../src/params";
+import { bagPatch, qualified, readParams } from "../src/params";
 import { PRESETS } from "../src/presets";
 import { React } from "../src/rt";
 import { store } from "../src/store";
-import { fakeApi } from "./support/fake-api";
-
-// jsdom has no ResizeObserver, so the graph keeps its starting width; the
-// canvas's box is laid out at that width, unzoomed.
-const G = plotGeometry(252);
-const G_AREA = plotGeometry(252, true);
+import { MUTED_INK, PRIMARY_INK, fakeApi } from "./support/fake-api";
 
 const lightnessCurve: Curve = {
   interpolation: INTERPOLATIONS.centripetal,
@@ -48,17 +44,14 @@ function setup(initial: Params = byLightness(CHANNELS.chroma), channel: Channel 
   rig.setMask(mask);
   store().getState().setChannel(channel);
   const view = render(<ColourZonesPanel />);
-  const canvas = () => screen.getByLabelText(/ curve$/) as HTMLCanvasElement;
-  const box = () => {
-    const g = store().getState().editByArea ? G_AREA : G;
-    canvas().getBoundingClientRect = () =>
-      ({ left: 0, top: 0, right: g.width, bottom: g.height, x: 0, y: 0, width: g.width, height: g.height, toJSON: () => ({}) }) as DOMRect;
+  const editor = () => {
+    const props = rig.curveEditor();
+    if (!props) throw new Error("no node-curve editor drawn");
+    return props;
   };
-  box();
-  const at = (x: number, y: number) => ({ clientX: INSET + x * G.plotW, clientY: INSET + (1 - y) * G.plotH, pointerId: 1 });
   const params = () => readParams(rig.params());
   const curve = () => params().curves[store().getState().channel];
-  return { rig, view, canvas, box, at, params, curve };
+  return { rig, view, editor, params, curve };
 }
 
 afterEach(cleanup);
@@ -82,6 +75,16 @@ describe("controls", () => {
     });
     expect(params()).toEqual(DEFAULT_PARAMS);
     expect(rig.commits).toEqual(["Colour Zones select by"]);
+  });
+
+  it("keeps the edit when Select by's current axis is picked again", () => {
+    const edited = withCurve({ ...byLightness(CHANNELS.chroma), strength: 50, mode: MODES.strong }, CHANNELS.hue, { ...lightnessCurve, interpolation: INTERPOLATIONS.cubic });
+    const { rig, params } = setup(edited);
+    act(() => {
+      fireEvent.change(screen.getByLabelText("Select by"), { target: { value: String(CHANNELS.lightness) } });
+    });
+    expect(params()).toEqual(edited);
+    expect(rig.commits).toEqual([]);
   });
 
   it("sets the process mode, and the edited curve's interpolation alone, as one step each", () => {
@@ -120,6 +123,90 @@ describe("controls", () => {
     expect(rig.commits).toEqual(["Colour Zones mix"]);
   });
 
+  it("snaps a typed mix to the slider's whole-number step", () => {
+    const { rig, view, params } = setup();
+    const mix = () => rig.sliders(view.container).find((s) => s.label === "Mix");
+    act(() => mix()?.onChange(12.6));
+    expect(params().strength).toBe(13);
+    expect(mix()?.value).toBe(13);
+  });
+
+  it("shows a stored fractional mix at the slider's step", () => {
+    const { rig, view } = setup({ ...byLightness(CHANNELS.chroma), strength: 40.4 });
+    expect(rig.sliders(view.container).find((s) => s.label === "Mix")?.value).toBe(40);
+  });
+
+  it("holds a typed mix to the slider's range: core's field lets a typed value pass the track", () => {
+    const { rig, view } = setup();
+    const mix = () => rig.sliders(view.container).find((s) => s.label === "Mix");
+    const stored = () => rig.params()[qualified("strength")];
+    act(() => mix()?.onChange(-999));
+    expect(stored()).toBe(-200);
+    act(() => mix()?.onChange(999));
+    expect(stored()).toBe(200);
+    act(() => mix()?.onChange(150.6));
+    expect(stored()).toBe(151);
+  });
+
+  it("insets its body by Channel Mixer's 12 px in the dock, and leaves a mask's card to inset it", () => {
+    const { view } = setup();
+    expect((view.container.firstElementChild as HTMLElement).style.padding).toBe("12px");
+    cleanup();
+    const masked = setup(undefined, CHANNELS.chroma, "mask-1");
+    expect((masked.view.container.firstElementChild as HTMLElement).style.padding).toBe("");
+  });
+
+  it("keeps each picker button's label on one line, wrapping the row instead", () => {
+    setup();
+    for (const name of [/Show colour/, /Create curve/]) {
+      const button = screen.getByRole("button", { name });
+      expect(button.style.whiteSpace).toBe("nowrap");
+      expect(button.parentElement?.hasAttribute("data-wrap")).toBe(true);
+    }
+  });
+
+  it("explains each control in a tooltip", () => {
+    const { rig, view } = setup();
+    for (const label of ["Select by", "Process mode", "Interpolation method"]) {
+      expect(screen.getByLabelText(label).closest("label")?.title).toMatch(/\w/);
+    }
+    expect(rig.sliders(view.container).find((s) => s.label === "Mix")?.title).toMatch(/\w/);
+    expect(screen.getByLabelText("Edit by area").closest("label")?.title).toMatch(/\w/);
+  });
+
+  it("names everything that starts a curve's interpolation over, and writes negatives with the minus sign", () => {
+    const { rig, view } = setup();
+    const interpolation = screen.getByLabelText("Interpolation method").closest("label")?.title ?? "";
+    for (const resetter of ["Create curve", "double-click", "Select by", "Reset to defaults", "Centripetal"]) {
+      expect(interpolation).toContain(resetter);
+    }
+    expect(interpolation).toMatch(/preset/i);
+    const mix = rig.sliders(view.container).find((s) => s.label === "Mix")?.title ?? "";
+    expect(mix).toContain("−100");
+    expect(mix).toContain("−200");
+    expect(mix).not.toMatch(/-\d/);
+  });
+
+  it("says Select by also puts Process mode back to Smooth and Mix back to 0", () => {
+    setup();
+    const selectBy = screen.getByLabelText("Select by").closest("label")?.title ?? "";
+    expect(selectBy).toContain("every curve");
+    expect(selectBy).toMatch(/Process mode.*Smooth/);
+    expect(selectBy).toMatch(/Mix.*0/);
+  });
+
+  it("shows the picker at work while it waits for its first sample", () => {
+    setup();
+    act(() => {
+      store().getState().setPicker("show");
+      store().getState().setAwaitingSample(true);
+    });
+    expect(screen.getByRole("button", { name: /Show colour/ }).querySelector("[data-loading]")).not.toBeNull();
+    expect(screen.getByRole("button", { name: /Create curve/ }).querySelector("[data-loading]")).toBeNull();
+    act(() => store().getState().setAwaitingSample(false));
+    expect(screen.getByRole("button", { name: /Show colour/ }).querySelector("[data-loading]")).toBeNull();
+  });
+
   it("applies a preset as one step", () => {
     const { rig, params } = setup();
     act(() => {
@@ -155,52 +242,169 @@ describe("controls", () => {
 });
 
 describe("graph", () => {
-  it("drags a node of the edited curve, and only that curve, committing once on release", () => {
-    const { rig, canvas, at, params } = setup(withCurve(byLightness(CHANNELS.chroma), CHANNELS.hue, lightnessCurve));
-    act(() => {
-      fireEvent.pointerMove(canvas(), at(0.5, 0.7));
-      fireEvent.pointerDown(canvas(), { ...at(0.5, 0.7), button: 0 });
-      fireEvent.pointerMove(canvas(), { ...at(0.45, 0.8), buttons: 1 });
-      fireEvent.pointerMove(canvas(), { ...at(0.4, 0.9), buttons: 1 });
-    });
-    expect(params().curves[CHANNELS.chroma].nodes[1].x).toBeCloseTo(0.4, 6);
-    expect(params().curves[CHANNELS.chroma].nodes[1].y).toBeCloseTo(0.9, 6);
+  it("hands core's node-curve editor the edited curve, its spline before the mix, and the axis's rules", () => {
+    const { editor } = setup({ ...byLightness(CHANNELS.chroma), strength: 80 });
+    const props = editor();
+    expect(props.label).toBe("Chroma curve");
+    expect(props.nodes).toEqual(lightnessCurve.nodes);
+    expect(props.baseline).toBe(0.5);
+    expect(props.periodic).toBe(false);
+    expect(props.minGap).toBe(MIN_X_DISTANCE);
+    expect(props.minNodes).toBe(1);
+    expect(props.maxNodes).toBe(MAX_NODES);
+    expect(props.aspect).toBe(PLOT_ASPECT);
+    const flat = curveOf(byLightness(CHANNELS.chroma), CHANNELS.chroma);
+    for (const x of [0.1, 0.5, 0.8]) expect(props.evaluate?.(x)).toBeCloseTo(flat(x), 12);
+  });
+
+  it("wraps the curve's ends when selecting by hue", () => {
+    const { editor } = setup(DEFAULT_PARAMS, CHANNELS.hue);
+    expect(editor().periodic).toBe(true);
+    expect(editor().label).toBe("Hue curve");
+  });
+
+  it("writes the edited curve, and only that curve, live, committing nothing until the gesture ends", () => {
+    const { rig, editor, params } = setup(withCurve(byLightness(CHANNELS.chroma), CHANNELS.hue, lightnessCurve));
+    const moved = [{ x: 0, y: 0.5 }, { x: 0.4, y: 0.9 }, { x: 1, y: 0.5 }];
+    act(() => editor().onChange(moved));
+    expect(params().curves[CHANNELS.chroma].nodes).toEqual(moved);
     expect(params().curves[CHANNELS.hue]).toEqual(lightnessCurve);
     expect(rig.commits).toEqual([]);
+    expect(editor().nodes).toEqual(moved);
+  });
+
+  it("names each gesture's undo step", () => {
+    const { rig, editor } = setup();
     act(() => {
-      fireEvent.pointerUp(canvas(), at(0.4, 0.9));
+      editor().onCommit("move");
+      editor().onCommit("add");
+      editor().onCommit("remove");
+      editor().onCommit("flatten");
     });
-    expect(rig.commits).toEqual(["Colour Zones move node"]);
+    expect(rig.commits).toEqual(["Colour Zones move node", "Colour Zones add node", "Colour Zones remove node", "Colour Zones reset node"]);
+  });
+
+  it("resets the edited curve and its interpolation, leaving the rest", () => {
+    const edited = withCurve({ ...byLightness(CHANNELS.chroma, { ...lightnessCurve, interpolation: INTERPOLATIONS.cubic }), strength: 30 }, CHANNELS.hue, lightnessCurve);
+    const { rig, editor, params } = setup(edited);
+    act(() => editor().onReset?.());
+    expect(params().curves[CHANNELS.chroma]).toEqual(defaultCurve(CHANNELS.lightness));
+    expect(params().curves[CHANNELS.hue]).toEqual(lightnessCurve);
+    expect(params().strength).toBe(30);
+    expect(rig.commits).toEqual(["Colour Zones reset curve"]);
   });
 
   it("edits the curve of the tab that is open", () => {
-    const { canvas, at, params } = setup(byLightness(CHANNELS.lightness), CHANNELS.lightness);
-    act(() => {
-      fireEvent.pointerMove(canvas(), at(0.5, 0.7));
-      fireEvent.contextMenu(canvas(), at(0.5, 0.7));
-    });
-    expect(params().curves[CHANNELS.lightness].nodes).toHaveLength(2);
+    const { editor } = setup(byLightness(CHANNELS.lightness), CHANNELS.lightness);
+    expect(editor().nodes).toEqual(lightnessCurve.nodes);
+    act(() => store().getState().setChannel(CHANNELS.hue));
+    expect(editor().nodes).toEqual(defaultCurve(CHANNELS.lightness).nodes);
   });
 
-  it("adds a node where a drag starts in empty space, and drags it", () => {
-    const { rig, canvas, at, curve } = setup();
+  it("follows the bag when something else changes it", () => {
+    const { rig, editor } = setup();
+    act(() => rig.replace(bagPatch(resetParams(CHANNELS.lightness))));
+    expect(editor().nodes).toEqual(defaultCurve(CHANNELS.lightness).nodes);
+  });
+
+  it("names the select-by axis under the plot, and marks a picked colour on it", () => {
+    const { editor } = setup();
+    expect(editor().axisGradient).toBe(axisBackground(CHANNELS.lightness, BASE_LCH, null));
+    const picked = { mean: [50, 20, 0.3] as const, min: [30, 10, 0.2] as const, max: [70, 40, 0.4] as const };
     act(() => {
-      fireEvent.pointerMove(canvas(), at(0.25, 0.2));
-      fireEvent.pointerDown(canvas(), { ...at(0.25, 0.2), button: 0 });
-      fireEvent.pointerMove(canvas(), { ...at(0.26, 0.25), buttons: 1 });
-      fireEvent.pointerUp(canvas(), at(0.26, 0.25));
+      store().getState().setPicker("show");
+      store().getState().setPicked(picked, null);
     });
-    expect(curve().nodes).toHaveLength(4);
-    expect(curve().nodes[1].x).toBeCloseTo(0.26, 6);
-    expect(curve().nodes[1].y).toBeCloseTo(0.25, 6);
-    expect(rig.commits).toEqual(["Colour Zones add node"]);
+    expect(editor().axisGradient).toBe(axisBackground(CHANNELS.lightness, picked.mean, pickedSpan(CHANNELS.lightness, picked)));
+  });
+
+  it("paints what the curve does to colours behind it, with the other two curves faint", () => {
+    const { rig } = setup();
+    const fills = rig.painted().sets.filter(([k]) => k === "fillStyle").map(([, v]) => v);
+    const strokes = rig.painted().sets.filter(([k]) => k === "strokeStyle").map(([, v]) => v);
+    expect(fills).toEqual(expect.arrayContaining([...backgroundCells(CHANNELS.lightness, CHANNELS.chroma)]));
+    expect(strokes).toContain(PRIMARY_INK);
+    expect(rig.painted().sets).toContainEqual(["globalAlpha", 0.35]);
+    expect(rig.painted().calls.filter((c) => c === "stroke")).toHaveLength(2);
+  });
+
+  it("draws its marks over the colour cells in the theme's ink, never a fixed colour", () => {
+    const { rig, view } = setup();
+    act(() => {
+      fireEvent.click(screen.getByLabelText("Edit by area"));
+      store().getState().setPicker("show");
+      store().getState().setPicked({ mean: [50, 20, 0.3], min: [30, 10, 0.2], max: [70, 40, 0.4] }, null);
+    });
+    const layer = view.container.querySelector("[data-edit-by-area]");
+    if (!(layer instanceof HTMLElement)) throw new Error("no edit-by-area layer");
+    act(() => {
+      fireEvent.pointerMove(layer, { clientX: rig.plot.x(0.5), clientY: rig.plot.y(0.6), pointerId: 1 });
+    });
+    const picked = store().getState().picked;
+    if (!picked) throw new Error("nothing picked");
+    const cells = new Set<unknown>(backgroundCells(CHANNELS.lightness, CHANNELS.chroma, picked.mean));
+    const marks = rig.painted().sets.filter(([k, v]) => (k === "strokeStyle" || k === "fillStyle") && !cells.has(v));
+    expect(marks.length).toBeGreaterThan(4);
+    expect(marks.filter(([, v]) => v !== PRIMARY_INK && v !== MUTED_INK)).toEqual([]);
+  });
+});
+
+describe("edit by area", () => {
+  function areaSetup() {
+    const s = setup();
+    expect(s.view.container.querySelector("[data-edit-by-area]")).toBeNull();
+    act(() => {
+      fireEvent.click(screen.getByLabelText("Edit by area"));
+    });
+    expect(store().getState().editByArea).toBe(true);
+    const layer = s.view.container.querySelector("[data-edit-by-area]");
+    if (!(layer instanceof HTMLElement)) throw new Error("no edit-by-area layer");
+    const { plot } = s.rig;
+    const at = (x: number, y: number) => ({ clientX: plot.x(x), clientY: plot.y(y), pointerId: 1 });
+    const below = (x: number) => ({ clientX: plot.x(x), clientY: plot.top + plot.height + 4, pointerId: 1 });
+    return { ...s, layer, at, below };
+  }
+
+  it("maps the pointer through core's framePoint", () => {
+    const { rig, layer, at } = areaSetup();
+    act(() => {
+      fireEvent.pointerMove(layer, at(0.5, 0.7));
+    });
+    expect(rig.framePointed).toContain(layer);
+  });
+
+  it("pulls the nodes near the pointer towards it while dragging, as one step", () => {
+    const { rig, layer, at, curve } = areaSetup();
+    act(() => {
+      fireEvent.pointerDown(layer, { ...at(0.5, 0.2), button: 0 });
+      fireEvent.pointerMove(layer, { ...at(0.5, 0.2), buttons: 1 });
+    });
+    expect(curve().nodes[1]).toEqual({ x: 0.5, y: expect.closeTo(0.2, 6) });
+    expect(curve().nodes[0].y).toBeCloseTo(0.5, 3);
+    act(() => {
+      fireEvent.pointerUp(layer, at(0.5, 0.2));
+    });
+    expect(rig.commits).toEqual(["Colour Zones edit by area"]);
+  });
+
+  it("slides the node whose arrow is under the pointer along the axis", () => {
+    const { rig, layer, below, curve } = areaSetup();
+    act(() => {
+      fireEvent.pointerMove(layer, below(0.48));
+      fireEvent.pointerDown(layer, { ...below(0.48), button: 0 });
+      fireEvent.pointerMove(layer, { ...below(0.6), buttons: 1 });
+      fireEvent.pointerUp(layer, below(0.6));
+    });
+    expect(curve().nodes[1].x).toBeCloseTo(0.62, 6);
+    expect(curve().nodes[1].y).toBe(0.7);
+    expect(rig.commits).toEqual(["Colour Zones move node"]);
   });
 
   it("adds a node on the curve with Ctrl+click", () => {
-    const { rig, canvas, at, curve } = setup();
+    const { rig, layer, at, curve } = areaSetup();
     act(() => {
-      fireEvent.pointerDown(canvas(), { ...at(0.25, 0.1), button: 0, ctrlKey: true });
-      fireEvent.pointerUp(canvas(), at(0.25, 0.1));
+      fireEvent.pointerDown(layer, { ...at(0.25, 0.1), button: 0, ctrlKey: true });
+      fireEvent.pointerUp(layer, at(0.25, 0.1));
     });
     expect(curve().nodes).toHaveLength(4);
     expect(curve().nodes[1].x).toBeCloseTo(0.25, 6);
@@ -208,111 +412,26 @@ describe("graph", () => {
     expect(rig.commits).toEqual(["Colour Zones add node"]);
   });
 
-  it("adds nothing with Ctrl+click on a node, as darktable does", () => {
-    const { rig, canvas, at, curve } = setup();
+  it("resets the curve on double-click", () => {
+    const { rig, layer, at, curve } = areaSetup();
     act(() => {
-      fireEvent.pointerDown(canvas(), { ...at(0.51, 0.7), button: 0, ctrlKey: true });
-      fireEvent.pointerUp(canvas(), at(0.51, 0.7));
+      fireEvent.doubleClick(layer, at(0.3, 0.3));
     });
-    expect(curve().nodes).toHaveLength(3);
-    expect(rig.commits).toEqual([]);
-  });
-
-  it("removes the hovered node on right-click, and flattens it on Ctrl+right-click", () => {
-    const { rig, canvas, at, curve } = setup();
-    act(() => {
-      fireEvent.pointerMove(canvas(), at(0.5, 0.7));
-      fireEvent.contextMenu(canvas(), { ...at(0.5, 0.7), ctrlKey: true });
-    });
-    expect(curve().nodes).toEqual([{ x: 0, y: 0.5 }, { x: 0.5, y: 0.5 }, { x: 1, y: 0.5 }]);
-    act(() => {
-      fireEvent.pointerMove(canvas(), at(0.5, 0.5));
-      fireEvent.contextMenu(canvas(), at(0.5, 0.5));
-    });
-    expect(curve().nodes).toEqual([{ x: 0, y: 0.5 }, { x: 1, y: 0.5 }]);
-    expect(rig.commits).toEqual(["Colour Zones reset node", "Colour Zones remove node"]);
-  });
-
-  it("resets the edited curve and its interpolation on double-click, leaving the rest", () => {
-    const edited = withCurve({ ...byLightness(CHANNELS.chroma, { ...lightnessCurve, interpolation: INTERPOLATIONS.cubic }), strength: 30 }, CHANNELS.hue, lightnessCurve);
-    const { rig, canvas, at, params } = setup(edited);
-    act(() => {
-      fireEvent.doubleClick(canvas(), at(0.3, 0.3));
-    });
-    expect(params().curves[CHANNELS.chroma]).toEqual(defaultCurve(CHANNELS.lightness));
-    expect(params().curves[CHANNELS.hue]).toEqual(lightnessCurve);
-    expect(params().strength).toBe(30);
+    expect(curve()).toEqual(defaultCurve(CHANNELS.lightness));
     expect(rig.commits).toEqual(["Colour Zones reset curve"]);
   });
 
-  it("nudges the hovered node with the arrow keys", () => {
-    const { rig, canvas, at, curve } = setup();
-    act(() => {
-      fireEvent.pointerMove(canvas(), at(0.5, 0.7));
-      fireEvent.keyDown(canvas(), { key: "ArrowUp" });
-      fireEvent.keyDown(canvas(), { key: "ArrowLeft" });
-    });
-    expect(curve().nodes[1].x).toBeCloseTo(0.499, 6);
-    expect(curve().nodes[1].y).toBeCloseTo(0.701, 6);
-    expect(rig.commits).toEqual(["Colour Zones move node", "Colour Zones move node"]);
-  });
-
-  it("follows the bag when something else changes it", () => {
-    const { rig, canvas, at, curve } = setup();
-    act(() => rig.replace(bagPatch(resetParams(CHANNELS.lightness))));
-    act(() => {
-      fireEvent.pointerMove(canvas(), at(0.5, 0.7));
-      fireEvent.contextMenu(canvas(), at(0.5, 0.7));
-    });
-    expect(curve().nodes).toHaveLength(2);
-    expect(rig.commits).toEqual([]);
-  });
-});
-
-describe("edit by area", () => {
-  function areaSetup() {
-    const s = setup();
-    act(() => {
-      fireEvent.click(screen.getByLabelText("Edit by area"));
-    });
-    expect(store().getState().editByArea).toBe(true);
-    s.box();
-    return s;
-  }
-
-  it("pulls the nodes near the pointer towards it while dragging, as one step", () => {
-    const { rig, canvas, at, curve } = areaSetup();
-    act(() => {
-      fireEvent.pointerDown(canvas(), { ...at(0.5, 0.2), button: 0 });
-      fireEvent.pointerMove(canvas(), { ...at(0.5, 0.2), buttons: 1 });
-    });
-    expect(curve().nodes[1]).toEqual({ x: 0.5, y: expect.closeTo(0.2, 6) });
-    expect(curve().nodes[0].y).toBeCloseTo(0.5, 3);
-    act(() => {
-      fireEvent.pointerUp(canvas(), at(0.5, 0.2));
-    });
-    expect(rig.commits).toEqual(["Colour Zones edit by area"]);
-  });
-
-  it("slides the node whose arrow is under the pointer along the axis", () => {
-    const { rig, canvas, curve } = areaSetup();
-    const below = (x: number) => ({ clientX: INSET + x * G_AREA.plotW, clientY: INSET + G_AREA.plotH + 6, pointerId: 1 });
-    act(() => {
-      fireEvent.pointerMove(canvas(), below(0.48));
-      fireEvent.pointerDown(canvas(), { ...below(0.48), button: 0 });
-      fireEvent.pointerMove(canvas(), { ...below(0.6), buttons: 1 });
-      fireEvent.pointerUp(canvas(), below(0.6));
-    });
-    expect(curve().nodes[1].x).toBeCloseTo(0.62, 6);
-    expect(curve().nodes[1].y).toBe(0.7);
-    expect(rig.commits).toEqual(["Colour Zones move node"]);
-  });
-
   it("sizes the circle with the wheel", () => {
-    const { canvas } = areaSetup();
+    const { layer } = areaSetup();
     act(() => {
-      canvas().dispatchEvent(new WheelEvent("wheel", { deltaY: 100, cancelable: true }));
+      layer.dispatchEvent(new WheelEvent("wheel", { deltaY: 100, cancelable: true }));
     });
     expect(store().getState().radius).toBeCloseTo(AREA_RADIUS * 1.1, 12);
+  });
+
+  it("inks the arrows under the plot with the theme's muted text colour", () => {
+    const { rig } = areaSetup();
+    const inks = rig.painted().sets.filter(([k, v]) => (k === "strokeStyle" || k === "fillStyle") && v === MUTED_INK);
+    expect(inks.length).toBeGreaterThan(0);
   });
 });

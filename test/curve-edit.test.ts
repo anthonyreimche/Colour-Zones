@@ -1,21 +1,16 @@
 // Node editing as darktable's color zones does it (colorzones.c _add_node,
-// _sanity_check, _move_point_internal, _delete_node, the hover radius, edit
-// by area and the create-curve picker), on the version 2 splines every new
-// edit uses.
+// _sanity_check, _move_point_internal, edit by area and the create-curve
+// picker), on the version 2 splines every new edit uses.
 
 import { describe, expect, it } from "vitest";
 import {
   AREA_RADIUS,
-  HOVER_RADIUS,
   MIN_X_DISTANCE,
   addNode,
   areaEdit,
   curveFromPick,
   moveNode,
-  nearestNode,
   nearestX,
-  removeNode,
-  resetNodeY,
   stepRadius,
 } from "../src/curve-edit";
 import { CHANNELS, DEFAULT_PARAMS, MAX_NODES, type CurveNode } from "../src/model";
@@ -91,30 +86,6 @@ describe("moveNode", () => {
       { x: 0.9, y: 0.5 },
     ];
     expect(moveNode(last, 2, 1, 0.5, CHANNELS.hue)[2].x).toBeCloseTo(1.001 - MIN_X_DISTANCE, 6);
-  });
-});
-
-describe("removeNode", () => {
-  it("removes the node", () => {
-    expect(removeNode(three, 1)).toEqual([three[0], three[2]]);
-  });
-
-  it("keeps a last node, centred and flat", () => {
-    expect(removeNode([{ x: 0.3, y: 0.9 }], 0)).toEqual([{ x: 0.5, y: 0.5 }]);
-  });
-});
-
-describe("resetNodeY", () => {
-  it("puts the node back on the centre line", () => {
-    expect(resetNodeY(three, 1)[1]).toEqual({ x: 0.5, y: 0.5 });
-  });
-});
-
-describe("nearestNode", () => {
-  it("picks the closest node within darktable's radius, in graph units", () => {
-    expect(nearestNode(three, 0.52, 0.71)).toBe(1);
-    expect(nearestNode(three, 0.5 + HOVER_RADIUS, 0.7)).toBe(-1);
-    expect(nearestNode(three, 0.02, 0.5)).toBe(0);
   });
 });
 

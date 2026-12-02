@@ -1,7 +1,7 @@
 // Session state shared by the panel, the graph and the on-image picker: the
 // curve being edited (darktable's tab, a GUI setting rather than a param),
 // edit by area and its radius, which picker is on, what it picked, and the
-// photo as the stage receives it. Built on the host's zustand `create` so
+// photo as the stage receives it, with whether the picker still waits for it. Built on the host's zustand `create` so
 // the components subscribe like core.
 
 import { AREA_RADIUS } from "./curve-edit";
@@ -39,12 +39,15 @@ export interface UiState {
   /** The area the picker last read, drawn on the image while it is on. */
   area: UvBox | null;
   sample: InputSample | null;
+  /** The picker is on and its first capture hasn't answered yet. */
+  awaitingSample: boolean;
   setChannel(channel: Channel): void;
   setEditByArea(on: boolean): void;
   setRadius(radius: number): void;
   setPicker(mode: PickerMode): void;
   setPicked(picked: PickedColour | null, area: UvBox | null): void;
   setSample(sample: InputSample | null): void;
+  setAwaitingSample(awaiting: boolean): void;
 }
 
 let current: AppStore<UiState> | null = null;
@@ -58,12 +61,14 @@ export function initStore(): void {
     picked: null,
     area: null,
     sample: null,
+    awaitingSample: false,
     setChannel: (channel) => set({ channel }),
     setEditByArea: (editByArea) => set({ editByArea }),
     setRadius: (radius) => set({ radius }),
-    setPicker: (picker) => set(picker === null ? { picker, picked: null, area: null } : { picker }),
+    setPicker: (picker) => set(picker === null ? { picker, picked: null, area: null, awaitingSample: false } : { picker }),
     setPicked: (picked, area) => set({ picked, area }),
     setSample: (sample) => set({ sample }),
+    setAwaitingSample: (awaitingSample) => set({ awaitingSample }),
   }));
 }
 

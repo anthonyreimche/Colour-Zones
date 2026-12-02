@@ -1,19 +1,15 @@
 // Node editing as darktable's color zones does it on version 2 splines
-// (colorzones.c): _add_node, _sanity_check and _move_point_internal,
-// _delete_node, the hover radius of the motion handler, edit by area
-// (dt_iop_colorzones_get_params and the scroll handler's radius) and the
-// create-curve picker (color_picker_apply). Each returns new nodes and leaves
-// its input alone; a refused edit returns null or its input as it is.
+// (colorzones.c), where core's node-curve editor doesn't: _add_node and
+// _move_point_internal for edit by area and the create-curve picker, edit by
+// area itself (dt_iop_colorzones_get_params and the scroll handler's radius)
+// and the create-curve picker (color_picker_apply). Each returns new nodes
+// and leaves its input alone; a refused edit returns null or its input as it
+// is.
 
 import { CHANNELS, MAX_NODES, type Channel, type CurveNode } from "./model";
 
 /** DT_IOP_COLORZONES_MIN_X_DISTANCE. */
 export const MIN_X_DISTANCE = 0.0025;
-/** The motion handler's "minimum area around the node to select it", in
- *  graph units (the plot is 1 × 1). */
-export const HOVER_RADIUS = 0.04;
-/** DT_IOP_COLORZONES_DEFAULT_STEP: an arrow key's nudge. */
-export const KEY_STEP = 0.001;
 /** gui_init's mouse_radius: 1 / DT_IOP_COLORZONES_BANDS. */
 export const AREA_RADIUS = 1 / 8;
 
@@ -68,32 +64,6 @@ export function moveNode(nodes: readonly CurveNode[], index: number, x: number, 
   const next = nodes.map((n) => ({ ...n }));
   next[index] = { x: nx, y: ny };
   return next;
-}
-
-/** _delete_node: removes the node; the last one left is centred and flat
- *  instead. */
-export function removeNode(nodes: readonly CurveNode[], index: number): CurveNode[] {
-  if (nodes.length <= 1) return [{ x: 0.5, y: 0.5 }];
-  return nodes.filter((_, k) => k !== index).map((n) => ({ ...n }));
-}
-
-/** _delete_node with Ctrl: the node back on the centre line. */
-export function resetNodeY(nodes: readonly CurveNode[], index: number): CurveNode[] {
-  return nodes.map((n, k) => (k === index ? { x: n.x, y: 0.5 } : { ...n }));
-}
-
-/** The node nearest (x, y) within HOVER_RADIUS, or -1. */
-export function nearestNode(nodes: readonly CurveNode[], x: number, y: number): number {
-  let best = HOVER_RADIUS * HOVER_RADIUS;
-  let nearest = -1;
-  nodes.forEach((n, k) => {
-    const d = (x - n.x) * (x - n.x) + (y - n.y) * (y - n.y);
-    if (d < best) {
-      best = d;
-      nearest = k;
-    }
-  });
-  return nearest;
 }
 
 /** The node nearest x along the axis alone: the one edit by area's arrows

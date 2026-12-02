@@ -8,10 +8,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { curveFromPick } from "../src/curve-edit";
 import { pickedSpan } from "../src/graph-model";
 import { activate } from "../src/index";
-import { CHANNELS, DEFAULT_PARAMS, labFromLinearSrgb, lchHue, resetParams, type Vec3 } from "../src/model";
+import { CHANNELS, DEFAULT_PARAMS, INTERPOLATIONS, labFromLinearSrgb, lchHue, resetParams, withCurve, type Vec3 } from "../src/model";
 import { pointToUv, shapeOf } from "../src/Overlay";
-import { bagPatch, qualified, readParams } from "../src/params";
-import { pickArea, startSampler } from "../src/picker";
+import { STAGE_ID, bagPatch, readParams } from "../src/params";
+import { CAPTURE_EDGE, pickArea, startSampler } from "../src/picker";
 import { React } from "../src/rt";
 import { store, type InputSample } from "../src/store";
 import type { FloatFrame } from "../src/safelight";
@@ -123,9 +123,10 @@ describe("shapeOf", () => {
 describe("the picker's canvas tool", () => {
   const RECT = { x: 0, y: 0, w: 200, h: 100 };
 
-  function overlaySetup(mode: "show" | "create") {
+  function overlaySetup(mode: "show" | "create", holdCaptures = false) {
     const rig = fakeApi(bagPatch(resetParams(CHANNELS.hue)));
     activate(rig.api);
+    if (holdCaptures) rig.holdCaptures();
     rig.setImageRect(RECT);
     const sample = halves(RED, BLUE);
     rig.setFloatFrame({ ...sample, space: { encoding: "linear", primaries: "rec709" }, point: "pre-output" });
@@ -169,13 +170,50 @@ describe("the picker's canvas tool", () => {
     add.mockRestore();
   });
 
-  it("renders the photo with the stage switched off for the picker to read", async () => {
+  it("reads the stage's own input from the live view, as linear Rec.709", async () => {
     const { rig } = overlaySetup("show");
     await act(async () => {
       await new Promise((r) => setTimeout(r, 200));
     });
-    expect(rig.floatRenders[0]?.options?.paramBag).toEqual({ [qualified("active")]: 0 });
+    expect(rig.floatCaptures[0]?.params).toBe(rig.api.stores.useDevelopStore.getState().params);
+    expect(rig.floatCaptures[0]?.options).toEqual({
+      point: "stage-input",
+      stage: STAGE_ID,
+      space: { encoding: "linear", primaries: "rec709" },
+      maxEdge: CAPTURE_EDGE,
+    });
     expect(store().getState().sample).not.toBeNull();
+  });
+
+  it("keeps a pick made before the first sample on the image, and says it is waiting, until the sample lands", async () => {
+    const { rig, layer } = overlaySetup("create", true);
+    expect(store().getState().awaitingSample).toBe(true);
+    act(() => {
+      fireEvent.pointerDown(layer, { clientX: 10, clientY: 10, button: 0, pointerId: 1 });
+      fireEvent.pointerMove(layer, { clientX: 190, clientY: 90, pointerId: 1 });
+      fireEvent.pointerUp(layer, { clientX: 190, clientY: 90, pointerId: 1 });
+    });
+    expect(store().getState().area).toEqual({ x0: 0.05, y0: 0.1, x1: 0.95, y1: 0.9 });
+    expect(layer.firstElementChild).not.toBeNull();
+    expect(rig.commits).toEqual([]);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 200));
+      rig.releaseCaptures();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(store().getState().awaitingSample).toBe(false);
+    expect(store().getState().picked).not.toBeNull();
+    expect(rig.commits).toEqual(["Colour Zones create curve"]);
+  });
+
+  it("create: puts the edited curve back to its default interpolation, as darktable's color_picker_apply does", async () => {
+    const { rig, drag } = overlaySetup("create");
+    act(() => {
+      const p = readParams(rig.params());
+      rig.replace(bagPatch(withCurve(p, CHANNELS.chroma, { ...p.curves[CHANNELS.chroma], interpolation: INTERPOLATIONS.monotone })));
+    });
+    await drag();
+    expect(readParams(rig.params()).curves[CHANNELS.chroma].interpolation).toBe(DEFAULT_PARAMS.curves[CHANNELS.chroma].interpolation);
   });
 
   it("show: marks the picked area's colour without changing the edit", async () => {

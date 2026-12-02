@@ -35,12 +35,14 @@ export const shapeOf = (e: { altKey: boolean; shiftKey: boolean }): PickedShape 
 let pending: { box: UvBox; shape: PickedShape } | null = null;
 
 /** Reads `box` from the latest sample, publishes it, and for the create
- *  picker rebuilds the edited curve around it as one undo step. */
+ *  picker rebuilds the edited curve around it as one undo step. Before the
+ *  first sample the box stays drawn, and is read when the sample lands. */
 export function applyPick(box: UvBox, shape: PickedShape): void {
   const ui = store().getState();
   if (ui.picker === null) return;
   if (!ui.sample) {
     pending = { box, shape };
+    ui.setPicked(null, box);
     return;
   }
   const picked = pickArea(ui.sample, box);
@@ -69,8 +71,10 @@ export function ZonesTool({ rect }: { rect: OverlayRect2 }) {
   // picker's curve is only rebuilt by a pick, never by a render.
   useEffect(() => {
     if (picker === null) return;
+    store().getState().setAwaitingSample(true);
     const stop = startLiveSampler((sample) => {
       const ui = store().getState();
+      ui.setAwaitingSample(false);
       ui.setSample(sample);
       if (!sample) return;
       if (pending) {
@@ -85,6 +89,7 @@ export function ZonesTool({ rect }: { rect: OverlayRect2 }) {
       stop();
       pending = null;
       store().getState().setSample(null);
+      store().getState().setAwaitingSample(false);
     };
   }, [picker]);
 

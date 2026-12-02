@@ -45,20 +45,38 @@ const INTERPOLATION_OPTIONS = [
   { value: String(INTERPOLATIONS.monotone), label: "Monotonic spline" },
 ];
 
+const TIPS = {
+  selectBy:
+    "What each pixel is placed on the curves by: its lightness, chroma or hue. Hue wraps around, so the curves' ends meet. Changing it starts everything over: every curve, Process mode back to Smooth and Mix back to 0.",
+  mode: "Smooth: selecting by hue, the lightness and hue curves fade out towards grey, where hue means little. Strong: every curve applies in full.",
+  mix: "Stretches every curve away from the centre line: 100 doubles the curves' effect, −100 flattens them and −200 turns them upside down.",
+  interpolation:
+    "How the edited curve runs between its nodes. Cubic is the smoothest and can overshoot them, Monotonic never overshoots. Each curve keeps its own until something replaces it: Create curve, a double-click on the graph, Select by and Reset to defaults start it over at Centripetal, and a preset sets its own.",
+  editByArea: "Drag on the graph to pull every node near the pointer towards it; the wheel sizes the circle.",
+} as const;
+
+/** A picker button shares its row while both fit, else takes a row of its
+ *  own, its label never wrapping (Colour Mapping's row buttons). */
+const ROW_BUTTON = { flex: "1 1 0px", minWidth: "max-content", whiteSpace: "nowrap" } as const;
+
 const PICKER_TIPS: Record<Exclude<PickerMode, null>, string> = {
   show: "Show a colour from the image on the graph. Click a point or drag an area; Esc ends.",
   create:
     "Create the curve from an area of the image. Drag for a flat curve, Alt+drag to raise it, Shift+drag to lower it; Esc ends.",
 };
 
+/** Core's value field lets a typed number pass the track's range. */
+const clampStrength = (v: number): number => Math.min(STRENGTH_LIMIT, Math.max(-STRENGTH_LIMIT, v));
+
 export function ColourZonesPanel() {
   const { useEffect } = React;
   const { Slider, PickerIcon } = api.components;
-  const { Button, Field, Row, SegmentedControl, Select, Stack, Toggle } = api.ui;
+  const { Button, Field, LoadingDots, Row, SegmentedControl, Select, Stack, Toggle, useDelayedFlag } = api.ui;
   const scope = api.develop.useParamScope();
   const channel = store()((s) => s.channel);
   const editByArea = store()((s) => s.editByArea);
   const picker = store()((s) => s.picker);
+  const waiting = useDelayedFlag(store()((s) => s.awaitingSample));
   const inMask = scope.maskId !== null;
   const p = readParams(scope.getParams());
   const live = (): Params => readParams(scope.getParams());
@@ -71,8 +89,8 @@ export function ColourZonesPanel() {
     return () => store().getState().setPicker(null);
   }, [inMask]);
 
-  const choice = (label: string, value: number, options: { value: string; label: string }[], pick: (v: number) => void) => (
-    <Field label={label}>
+  const choice = (label: string, title: string, value: number, options: { value: string; label: string }[], pick: (v: number) => void) => (
+    <Field label={label} title={title}>
       <Select ariaLabel={label} value={String(value)} options={options} onChange={(v) => pick(Number(v))} />
     </Field>
   );
@@ -80,20 +98,22 @@ export function ColourZonesPanel() {
   const pickerButton = (mode: Exclude<PickerMode, null>, label: string) => (
     <Button
       size="sm"
+      style={ROW_BUTTON}
       active={picker === mode}
       title={PICKER_TIPS[mode]}
       aria-pressed={picker === mode}
       onClick={() => store().getState().setPicker(picker === mode ? null : mode)}
     >
-      <Row gap={4} align="center">
+      <Row gap={4} align="center" justify="center">
         <PickerIcon size={12} />
-        {label}
+        {picker === mode && waiting ? <LoadingDots label={label} /> : label}
       </Row>
     </Button>
   );
 
+  // A mask's copy sits in the mask card, which insets its body already.
   return (
-    <Stack gap={6} style={{ padding: 8 }}>
+    <Stack gap={6} style={inMask ? undefined : { padding: 12 }}>
       <Select
         ariaLabel="Colour Zones preset"
         value=""
@@ -113,32 +133,34 @@ export function ColourZonesPanel() {
         onChange={(v) => store().getState().setChannel(Number(v) as Channel)}
       />
       {inMask ? null : (
-        <Row gap={6}>
+        <Row gap={6} wrap>
           {pickerButton("show", "Show colour")}
           {pickerButton("create", "Create curve")}
         </Row>
       )}
       <ZonesGraph />
-      <Toggle label="Edit by area" checked={editByArea} onChange={(on) => store().getState().setEditByArea(on)} />
-      {choice("Select by", p.selectBy, CHANNEL_OPTIONS, (v) => {
+      <Toggle label="Edit by area" title={TIPS.editByArea} checked={editByArea} onChange={(on) => store().getState().setEditByArea(on)} />
+      {choice("Select by", TIPS.selectBy, p.selectBy, CHANNEL_OPTIONS, (v) => {
+        if (v === live().selectBy) return;
         apply(resetParams(v as Channel));
         commit("select by");
       })}
-      {choice("Process mode", p.mode, MODE_OPTIONS, (v) => {
+      {choice("Process mode", TIPS.mode, p.mode, MODE_OPTIONS, (v) => {
         apply({ ...live(), mode: v as Mode });
         commit("process mode");
       })}
       <Slider
         label="Mix"
-        value={p.strength}
+        value={Math.round(p.strength)}
         min={-STRENGTH_LIMIT}
         max={STRENGTH_LIMIT}
         step={1}
         defaultValue={0}
-        onChange={(v) => apply({ ...live(), strength: v })}
+        title={TIPS.mix}
+        onChange={(v) => apply({ ...live(), strength: clampStrength(Math.round(v)) })}
         onCommit={() => commit("mix")}
       />
-      {choice("Interpolation method", p.curves[channel].interpolation, INTERPOLATION_OPTIONS, (v) => {
+      {choice("Interpolation method", TIPS.interpolation, p.curves[channel].interpolation, INTERPOLATION_OPTIONS, (v) => {
         const cur = live();
         apply(withCurve(cur, channel, { ...cur.curves[channel], interpolation: v as Interpolation }));
         commit("interpolation");

@@ -3,21 +3,26 @@
 // in color zones (per channel mean, minimum and maximum of LCh, hue as
 // dt_Lab_2_LCH gives it).
 //
-// While a picker is on, the sampler renders the open photo with this stage
-// switched off (`active` 0 over the photo's bag) as linear Rec.709 floats,
-// and renders it again, throttled, after each settled render, so a pick
-// reads what the stage is handed. darktable reads its module's own input; a
-// stage after this one in the display phase is in this frame too, which only
-// matters when such a stage is on.
+// While a picker is on, the sampler reads the live view at this stage's input
+// (core's "stage-input" capture point) as linear Rec.709 floats, and reads it
+// again, throttled, after each settled render, so a pick reads what the stage
+// is handed, as darktable's picker reads its module's input. The live capture
+// is the frame the canvas shows, so a pick's place in the overlay's rect
+// indexes it at any zoom. It runs on the live renderer, which links the
+// program that stops at this stage's input synchronously the first time the
+// stage set it ends in is new, holding the window for that one capture (one
+// to four seconds); later captures find it built.
 
 import type { PickedColour } from "./graph-model";
 import { labFromLinearSrgb, lchHue } from "./model";
-import { STAGE_ID, qualified } from "./params";
+import { STAGE_ID } from "./params";
 import { api } from "./rt";
 import type { AppStore, DevelopParams, DevelopState, FloatFrame } from "./safelight";
 import type { InputSample, UvBox } from "./store";
 
 export const CAPTURE_THROTTLE_MS = 150;
+/** The captured frame's long edge in pixels. */
+export const CAPTURE_EDGE = 640;
 /** A click reads this many sample pixels square around the point. */
 export const POINT_PATCH = 3;
 
@@ -87,14 +92,14 @@ function sameEntries(a: Record<string, unknown>, b: Record<string, unknown>): bo
 }
 
 /** True when only this stage's entries changed: the render was its own, and
- *  the frame rendered with it off is as it was. A settle with nothing changed
+ *  the stage's input is as it was. A settle with nothing changed
  *  (the source finishing its decode) still re-renders. */
 const onlyOurs = (a: RenderKey, b: RenderKey): boolean =>
   a.photoId === b.photoId && a.params === b.params && sameEntries(a.others, b.others) && !sameEntries(a.ours, b.ours);
 
 export interface SamplerDeps {
   develop: AppStore<DevelopState>;
-  render(photoId: string, params: DevelopParams): Promise<FloatFrame | null>;
+  render(params: DevelopParams): Promise<FloatFrame | null>;
   publish(sample: InputSample | null): void;
   throttleMs?: number;
 }
@@ -117,7 +122,7 @@ export function startSampler(deps: SamplerDeps): () => void {
     inFlight = true;
     lastStart = Date.now();
     deps
-      .render(state.photoId, state.previewParams ?? state.params)
+      .render(state.previewParams ?? state.params)
       .then((frame) => {
         if (!stopped) deps.publish(frame ? { data: frame.data, width: frame.width, height: frame.height } : null);
       })
@@ -143,8 +148,8 @@ export function startSampler(deps: SamplerDeps): () => void {
     timer = setTimeout(run, Math.max(0, throttle - (Date.now() - lastStart)));
   }
 
-  // The frame is rendered with this stage off, so a render settled by an
-  // edit of this stage alone changes nothing in it.
+  // The frame is this stage's input, so a render settled by an edit of this
+  // stage alone changes nothing in it.
   let seen = renderKey(deps.develop.getState());
   const unsubscribe = deps.develop.subscribe((state, prev) => {
     if (state.photoId !== prev.photoId && !state.photoId) {
@@ -172,10 +177,12 @@ export function startSampler(deps: SamplerDeps): () => void {
 export function startLiveSampler(publish: (sample: InputSample | null) => void): () => void {
   return startSampler({
     develop: api.stores.useDevelopStore,
-    render: (photoId, params) =>
-      api.develop.renderPhotoFloatFrame(photoId, params, {
-        paramBag: { [qualified("active")]: 0 },
+    render: (params) =>
+      api.develop.captureFloatFrame(params, {
+        point: "stage-input",
+        stage: STAGE_ID,
         space: { encoding: "linear", primaries: "rec709" },
+        maxEdge: CAPTURE_EDGE,
       }),
     publish,
   });

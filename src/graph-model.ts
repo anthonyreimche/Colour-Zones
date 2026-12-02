@@ -1,11 +1,11 @@
 // The graph's pure geometry and colours, after color zones' drawing areas
-// (colorzones.c _area_draw_callback, _draw_background and
-// _bottom_area_draw_callback, at zoom 1): a 5 px inset around the plot;
+// (colorzones.c _draw_background and _bottom_area_draw_callback, at zoom 1):
 // behind the curves a 64 × 36 grid of LCh cells that shows what the edited
 // curve does along the select-by axis; under the graph a bar of the axis's
 // colours. Both are based on the picked colour while a picker is on, else on
 // display sRGB (0, 0.3, 0.7), with darktable's default background
-// saturation factor of 0.5.
+// saturation factor of 0.5. Core's node-curve editor lays out the plot;
+// these place a pointer in it for edit by area.
 
 import {
   CHANNELS,
@@ -17,49 +17,33 @@ import {
   type Vec3,
 } from "./model";
 
-/** DT_IOP_COLORZONES_INSET. */
-export const INSET = 5;
 /** The plot's height over its width. */
 export const PLOT_ASPECT = 0.6;
-/** The strip under the plot that holds edit by area's node arrows. */
-export const ARROW_STRIP = 10;
-/** The colour bar under the graph. */
-export const BAR_HEIGHT = 12;
 /** DT_COLORZONES_CELLSI × DT_COLORZONES_CELLSJ. */
 export const CELLS_X = 64;
 export const CELLS_Y = 36;
 /** plugins/darkroom/colorzones/bg_sat_factor's default. */
 export const BG_SAT_FACTOR = 0.5;
 
-export interface PlotGeometry {
+/** Where the plot sits in the editor's canvas, in its CSS px. */
+export interface PlotRect {
+  left: number;
+  top: number;
   width: number;
   height: number;
-  plotW: number;
-  plotH: number;
-  /** Where the colour bar starts, from the top. */
-  barTop: number;
-}
-
-/** The canvas's layout: the plot in its inset, then the arrow strip while
- *  editing by area, then the colour bar. */
-export function plotGeometry(width: number, arrows = false): PlotGeometry {
-  const plotW = Math.max(1, width - 2 * INSET);
-  const plotH = Math.round(plotW * PLOT_ASPECT);
-  const barTop = plotH + 2 * INSET + (arrows ? ARROW_STRIP : 0);
-  return { width, height: barTop + BAR_HEIGHT, plotW, plotH, barTop };
 }
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /** A pointer offset in the canvas, in curve units, clamped to the plot as
  *  darktable's motion handler clamps the mouse. */
-export function toPlot(g: PlotGeometry, px: number, py: number): { x: number; y: number } {
-  return { x: clamp01((px - INSET) / g.plotW), y: 1 - clamp01((py - INSET) / g.plotH) };
+export function toCurve(plot: PlotRect, px: number, py: number): { x: number; y: number } {
+  return { x: clamp01((px - plot.left) / plot.width), y: 1 - clamp01((py - plot.top) / plot.height) };
 }
 
 /** True when a canvas point is below the plot, where edit by area's arrows
  *  pick a node to slide along the axis. */
-export const belowPlot = (g: PlotGeometry, py: number): boolean => py > INSET + g.plotH;
+export const belowPlot = (plot: PlotRect, py: number): boolean => py > plot.top + plot.height;
 
 export type Lch = Vec3;
 
@@ -152,4 +136,27 @@ export function pickedSpan(selectBy: Channel, picked: PickedColour): { mean: num
   const at = (lch: Lch) =>
     selectBy === CHANNELS.lightness ? lch[0] / 100 : selectBy === CHANNELS.chroma ? lch[1] / (128 * Math.SQRT2) : lch[2];
   return { mean: at(picked.mean), min: at(picked.min), max: at(picked.max) };
+}
+
+const percent = (v: number): string => `${+(clamp01(v) * 100).toFixed(4)}%`;
+
+/** The colour bar under the graph as a CSS background: the axis's cells as
+ *  hard stops, and over them the picked colour's range as a light band and
+ *  its mean as a 2 px line. */
+export function axisBackground(selectBy: Channel, base: Lch, span: { mean: number; min: number; max: number } | null): string {
+  const bar = barCells(selectBy, base);
+  const stops = bar.map((c, i) => `${c} ${percent(i / bar.length)} ${percent((i + 1) / bar.length)}`);
+  const layers = [`linear-gradient(to right, ${stops.join(", ")})`];
+  if (span) {
+    const lo = percent(span.min);
+    const hi = percent(Math.max(span.min, span.max));
+    const mean = percent(span.mean);
+    layers.unshift(
+      `linear-gradient(to right, transparent ${lo}, rgba(255, 255, 255, 0.25) ${lo} ${hi}, transparent ${hi})`,
+    );
+    layers.unshift(
+      `linear-gradient(to right, transparent calc(${mean} - 1px), rgba(255, 255, 255, 0.95) calc(${mean} - 1px) calc(${mean} + 1px), transparent calc(${mean} + 1px))`,
+    );
+  }
+  return layers.join(", ");
 }

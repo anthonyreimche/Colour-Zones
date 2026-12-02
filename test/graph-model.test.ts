@@ -1,23 +1,20 @@
-// The graph's geometry and colours: color zones' inset, the pointer clamped
-// to the plot, the LCh cells behind each curve, the colour bar, and where a
-// picked colour lands on the axis.
+// The graph's geometry and colours: the pointer clamped to the plot, the LCh
+// cells behind each curve, the colour bar, and where a picked colour lands on
+// the axis.
 
 import { describe, expect, it } from "vitest";
 import {
-  ARROW_STRIP,
-  BAR_HEIGHT,
   BASE_LCH,
   CELLS_X,
   CELLS_Y,
-  INSET,
+  axisBackground,
   backgroundCells,
   barCells,
   barLch,
   belowPlot,
   cellLch,
   pickedSpan,
-  plotGeometry,
-  toPlot,
+  toCurve,
 } from "../src/graph-model";
 import { CHANNELS } from "../src/model";
 
@@ -26,28 +23,19 @@ const spread = (css: string): number => Math.max(...rgbOf(css)) - Math.min(...rg
 const sum = (css: string): number => rgbOf(css).reduce((a, b) => a + b, 0);
 const { lightness: L, chroma: C, hue: H } = CHANNELS;
 
-describe("plotGeometry and toPlot", () => {
-  it("keeps darktable's 5 px inset around the plot, then the colour bar", () => {
-    expect(INSET).toBe(5);
-    const g = plotGeometry(210);
-    expect(g.plotW).toBe(200);
-    expect(g.barTop).toBe(g.plotH + 2 * INSET);
-    expect(g.height).toBe(g.barTop + BAR_HEIGHT);
-  });
-
-  it("makes room for edit by area's arrows under the plot", () => {
-    const g = plotGeometry(210, true);
-    expect(g.barTop).toBe(g.plotH + 2 * INSET + ARROW_STRIP);
-    expect(belowPlot(g, INSET + g.plotH + 2)).toBe(true);
-    expect(belowPlot(g, INSET + g.plotH - 2)).toBe(false);
-  });
+describe("toCurve and belowPlot", () => {
+  const plot = { left: 8, top: 8, width: 200, height: 120 };
 
   it("maps the plot's corners to the curve's and clamps outside them", () => {
-    const g = plotGeometry(210);
-    expect(toPlot(g, INSET, INSET)).toEqual({ x: 0, y: 1 });
-    expect(toPlot(g, INSET + g.plotW, INSET + g.plotH)).toEqual({ x: 1, y: 0 });
-    expect(toPlot(g, -40, 400)).toEqual({ x: 0, y: 0 });
-    expect(toPlot(g, INSET + g.plotW / 2, INSET + g.plotH / 2)).toEqual({ x: 0.5, y: 0.5 });
+    expect(toCurve(plot, 8, 8)).toEqual({ x: 0, y: 1 });
+    expect(toCurve(plot, 208, 128)).toEqual({ x: 1, y: 0 });
+    expect(toCurve(plot, -40, 400)).toEqual({ x: 0, y: 0 });
+    expect(toCurve(plot, 108, 68)).toEqual({ x: 0.5, y: 0.5 });
+  });
+
+  it("finds edit by area's arrows under the plot", () => {
+    expect(belowPlot(plot, 130)).toBe(true);
+    expect(belowPlot(plot, 126)).toBe(false);
   });
 });
 
@@ -102,6 +90,25 @@ describe("colour bar", () => {
     expect(barCells(H)).toHaveLength(CELLS_X);
     expect(barLch(H, 10)[1]).toBeCloseTo(2 * cellLch(H, C, 10, CELLS_Y / 2)[1], 9);
     expect(barLch(L, 0)[0]).toBeLessThan(barLch(L, CELLS_X - 1)[0]);
+  });
+});
+
+describe("axisBackground", () => {
+  it("lays the bar's cells out as hard stops across the axis", () => {
+    const bg = axisBackground(H, BASE_LCH, null);
+    const cells = barCells(H, BASE_LCH);
+    expect(bg.startsWith(`linear-gradient(to right, ${cells[0]} 0% 1.5625%, ${cells[1]} 1.5625% 3.125%`)).toBe(true);
+    expect(bg.endsWith(`${cells[CELLS_X - 1]} 98.4375% 100%)`)).toBe(true);
+    expect(bg.match(/linear-gradient/g)).toHaveLength(1);
+  });
+
+  it("marks a picked colour's mean and range over the bar", () => {
+    const bg = axisBackground(L, BASE_LCH, { mean: 0.5, min: 0.2, max: 0.8 });
+    const layers = bg.match(/linear-gradient/g);
+    expect(layers).toHaveLength(3);
+    expect(bg).toContain("rgba(255, 255, 255, 0.95) calc(50% - 1px) calc(50% + 1px)");
+    expect(bg).toContain("rgba(255, 255, 255, 0.25) 20% 80%");
+    expect(bg.indexOf("0.95")).toBeLessThan(bg.indexOf("0.25"));
   });
 });
 
