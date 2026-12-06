@@ -20,12 +20,14 @@
 
 import * as React from "react";
 import { create } from "zustand";
+import { gradients } from "./gradients";
 import type {
   ButtonProps,
   PickerButtonProps,
   CanvasTool,
   DevelopParams,
   FieldProps,
+  HandleShapeProps,
   LiveFloatCaptureOptions,
   LoadingDotsProps,
   CurvePoint,
@@ -61,8 +63,11 @@ type FakeMembers = Pick<
 > & {
   components: Pick<SafelightAPI["components"], "Slider" | "PickerIcon" | "NodeCurveEditor">;
   cursors: Pick<SafelightAPI["cursors"], "resolve">;
-  develop: Pick<SafelightAPI["develop"], "useParamScope" | "useDevelopOverlay" | "captureFloatFrame" | "setCanvasTool" | "useCanvasToolHeld" | "framePoint">;
-  ui: Pick<SafelightAPI["ui"], "Button" | "PickerButton" | "Field" | "LoadingDots" | "Row" | "SegmentedControl" | "Select" | "Stack" | "Toggle" | "tokens" | "useDelayedFlag" | "useResolvedTokens">;
+  develop: Pick<
+    SafelightAPI["develop"],
+    "useParamScope" | "useDevelopOverlay" | "captureFloatFrame" | "setCanvasTool" | "useCanvasToolHeld" | "framePoint" | "HandleShape"
+  >;
+  ui: Pick<SafelightAPI["ui"], "Button" | "PickerButton" | "Field" | "LoadingDots" | "Row" | "SegmentedControl" | "Select" | "Stack" | "Toggle" | "gradients" | "tokens" | "useDelayedFlag" | "useResolvedTokens">;
   stores: Pick<SafelightAPI["stores"], "create" | "useDevelopStore">;
 };
 
@@ -240,6 +245,7 @@ export function fakeApi(initial: Record<string, unknown> = {}): Rig {
         const box = el.getBoundingClientRect();
         return { x: clientX - box.left, y: clientY - box.top };
       },
+      HandleShape,
       captureFloatFrame: async (params, options) => {
         floatCaptures.push({ params, options });
         if (captureGate) await captureGate.held;
@@ -290,6 +296,19 @@ export function fakeApi(initial: Record<string, unknown> = {}): Rig {
 
 const e = React.createElement;
 
+/** Core's outline, as a plain path through its points that keeps what it was
+ *  given; a mark only, as the picker draws it. */
+const HandleShape = ({ points, closed, filled, dashed, hot, selected }: HandleShapeProps) =>
+  e("path", {
+    "data-handle": "shape",
+    d: points.map((p, i) => `${i === 0 ? "M" : "L"}${p.x} ${p.y}`).join(" ") + (closed ? " Z" : ""),
+    "data-filled": String(filled === true),
+    "data-dashed": String(dashed === true),
+    "data-hot": String(hot === true),
+    "data-selected": String(selected === true),
+    "pointer-events": "none",
+  });
+
 const ui = {
   Button: ({ active, size: _size, variant: _variant, full: _full, ...rest }: ButtonProps) =>
     e("button", { ...rest, "data-active": active ? "true" : "false" }),
@@ -321,6 +340,7 @@ const ui = {
       props.label,
       e("input", { type: "checkbox", checked: props.checked, onChange: (ev: React.ChangeEvent<HTMLInputElement>) => props.onChange(ev.target.checked) }),
     ),
+  gradients,
   tokens: { textSecondary: "var(--color-text-secondary)" },
   useDelayedFlag: (active: boolean) => active,
 };

@@ -9,18 +9,21 @@ import {
   CELLS_Y,
   axisBackground,
   backgroundCells,
-  barCells,
+  barColours,
   barLch,
+  cellCss,
   belowPlot,
   cellLch,
   pickedSpan,
   toCurve,
 } from "../src/graph-model";
-import { CHANNELS } from "../src/model";
+import { CHANNELS, type Channel } from "../src/model";
+import { gradients } from "./support/gradients";
 
 const rgbOf = (css: string): number[] => (css.match(/\d+/g) ?? []).map(Number);
 const spread = (css: string): number => Math.max(...rgbOf(css)) - Math.min(...rgbOf(css));
 const sum = (css: string): number => rgbOf(css).reduce((a, b) => a + b, 0);
+const cssOf = (rgb: readonly number[]) => `rgb(${rgb.map((v) => Math.round(v * 255)).join(", ")})`;
 const { lightness: L, chroma: C, hue: H } = CHANNELS;
 
 describe("toCurve and belowPlot", () => {
@@ -87,25 +90,44 @@ describe("background", () => {
 
 describe("colour bar", () => {
   it("is the axis's colours, without the plot's saturation factor", () => {
-    expect(barCells(H)).toHaveLength(CELLS_X);
+    expect(barColours(H)).toHaveLength(CELLS_X);
     expect(barLch(H, 10)[1]).toBeCloseTo(2 * cellLch(H, C, 10, CELLS_Y / 2)[1], 9);
     expect(barLch(L, 0)[0]).toBeLessThan(barLch(L, CELLS_X - 1)[0]);
+  });
+
+  it("holds the colours cellCss draws, as display sRGB 0 to 1", () => {
+    for (const selectBy of [L, C, H]) {
+      const bar = barColours(selectBy, BASE_LCH);
+      bar.forEach((rgb, i) => expect(cssOf(rgb), `${selectBy} ${i}`).toBe(cellCss(barLch(selectBy, i, BASE_LCH))));
+    }
   });
 });
 
 describe("axisBackground", () => {
-  it("lays the bar's cells out as hard stops across the axis", () => {
-    const bg = axisBackground(H, BASE_LCH, null);
-    const cells = barCells(H, BASE_LCH);
-    expect(bg.startsWith(`linear-gradient(to right, ${cells[0]} 0% 1.5625%, ${cells[1]} 1.5625% 3.125%`)).toBe(true);
-    expect(bg.endsWith(`${cells[CELLS_X - 1]} 98.4375% 100%)`)).toBe(true);
-    expect(bg.match(/linear-gradient/g)).toHaveLength(1);
+  /** The bar as the graph laid it out before the colours came from api.ui.gradients: hard stops across the axis. */
+  const legacyBar = (selectBy: Channel, base = BASE_LCH) => {
+    const cells = Array.from({ length: CELLS_X }, (_, i) => cellCss(barLch(selectBy, i, base)));
+    const pct = (v: number) => `${+(v * 100).toFixed(4)}%`;
+    return `linear-gradient(to right, ${cells.map((c, i) => `${c} ${pct(i / CELLS_X)} ${pct((i + 1) / CELLS_X)}`).join(", ")})`;
+  };
+
+  it("draws the bar's cells as the hard-edged bands it always did", () => {
+    for (const selectBy of [L, C, H]) {
+      expect(gradients.bands(barColours(selectBy, BASE_LCH))).toBe(legacyBar(selectBy));
+    }
+  });
+
+  it("is the bar alone with no picked colour", () => {
+    const bar = gradients.bands(barColours(H, BASE_LCH));
+    expect(axisBackground(bar, null)).toBe(bar);
   });
 
   it("marks a picked colour's mean and range over the bar", () => {
-    const bg = axisBackground(L, BASE_LCH, { mean: 0.5, min: 0.2, max: 0.8 });
+    const bar = gradients.bands(barColours(L, BASE_LCH));
+    const bg = axisBackground(bar, { mean: 0.5, min: 0.2, max: 0.8 });
     const layers = bg.match(/linear-gradient/g);
     expect(layers).toHaveLength(3);
+    expect(bg.endsWith(bar)).toBe(true);
     expect(bg).toContain("rgba(255, 255, 255, 0.95) calc(50% - 1px) calc(50% + 1px)");
     expect(bg).toContain("rgba(255, 255, 255, 0.25) 20% 80%");
     expect(bg.indexOf("0.95")).toBeLessThan(bg.indexOf("0.25"));

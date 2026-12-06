@@ -83,7 +83,7 @@ export const barLch = (selectBy: Channel, i: number, base: Lch = BASE_LCH): Lch 
 
 /** COLORZONES_DRAW_BACKGROUD_BOX: Lab, the exposure module's gamut squeeze
  *  past L 100, then display sRGB. */
-export function cellCss(lch: Lch): string {
+export function cellRgb(lch: Lch): Vec3 {
   const [L, C, h] = lch;
   const L0 = L;
   const a = Math.cos(2 * Math.PI * h) * C;
@@ -92,8 +92,12 @@ export function cellCss(lch: Lch): string {
   const clip = 1 - ((lcap - L0) / 100) * (Math.min(80, Math.max(0, L - 20)) / 80);
   const squeeze = L0 === 0 ? 1 : (L / L0) * clip * clip * clip;
   const rgb = linearSrgbFromLab([L, a * squeeze, b * squeeze]);
-  const byte = (v: number) => Math.round(clamp01(encodePerceptual(v)) * 255);
-  return `rgb(${byte(rgb[0])}, ${byte(rgb[1])}, ${byte(rgb[2])})`;
+  return [clamp01(encodePerceptual(rgb[0])), clamp01(encodePerceptual(rgb[1])), clamp01(encodePerceptual(rgb[2]))];
+}
+
+export function cellCss(lch: Lch): string {
+  const [r, g, b] = cellRgb(lch).map((v) => Math.round(v * 255));
+  return `rgb(${r}, ${g}, ${b})`;
 }
 
 const cache = new Map<string, string[]>();
@@ -117,9 +121,9 @@ export function backgroundCells(selectBy: Channel, channel: Channel, base: Lch =
   });
 }
 
-/** The colour bar's cells, left to right. */
-export function barCells(selectBy: Channel, base: Lch = BASE_LCH): readonly string[] {
-  return memo(`bar ${selectBy} ${base.join(" ")}`, () => Array.from({ length: CELLS_X }, (_, i) => cellCss(barLch(selectBy, i, base))));
+/** The colour bar's cells, left to right, as display sRGB 0 to 1. */
+export function barColours(selectBy: Channel, base: Lch = BASE_LCH): Vec3[] {
+  return Array.from({ length: CELLS_X }, (_, i) => cellRgb(barLch(selectBy, i, base)));
 }
 
 /** A picked area's colour: its mean, and its per-channel minimum and
@@ -140,13 +144,11 @@ export function pickedSpan(selectBy: Channel, picked: PickedColour): { mean: num
 
 const percent = (v: number): string => `${+(clamp01(v) * 100).toFixed(4)}%`;
 
-/** The colour bar under the graph as a CSS background: the axis's cells as
- *  hard stops, and over them the picked colour's range as a light band and
- *  its mean as a 2 px line. */
-export function axisBackground(selectBy: Channel, base: Lch, span: { mean: number; min: number; max: number } | null): string {
-  const bar = barCells(selectBy, base);
-  const stops = bar.map((c, i) => `${c} ${percent(i / bar.length)} ${percent((i + 1) / bar.length)}`);
-  const layers = [`linear-gradient(to right, ${stops.join(", ")})`];
+/** The colour bar under the graph as a CSS background: `bar`, the axis's
+ *  cells as hard stops, and over it the picked colour's range as a light band
+ *  and its mean as a 2 px line. */
+export function axisBackground(bar: string, span: { mean: number; min: number; max: number } | null): string {
+  const layers = [bar];
   if (span) {
     const lo = percent(span.min);
     const hi = percent(Math.max(span.min, span.max));

@@ -247,6 +247,39 @@ describe("the picker's canvas tool", () => {
     expect(rig.commits).toEqual([]);
   });
 
+  it("draws the box being picked with core's closed outline, a mark the pointer passes through", async () => {
+    const { layer } = overlaySetup("show");
+    act(() => {
+      fireEvent.pointerDown(layer, { clientX: 10, clientY: 10, button: 0, pointerId: 1 });
+      fireEvent.pointerMove(layer, { clientX: 190, clientY: 90, pointerId: 1 });
+    });
+    const box = layer.querySelector('[data-handle="shape"]');
+    const d = box?.getAttribute("d") ?? "";
+    expect(d).toMatch(/^M[^L]+(L[^L]+){3}Z$/);
+    const corners = [10, 10, 190, 10, 190, 90, 10, 90];
+    (d.match(/-?[\d.]+/g) ?? []).map(Number).forEach((v, i) => expect(v).toBeCloseTo(corners[i], 9));
+    expect(box?.getAttribute("pointer-events")).toBe("none");
+    expect(layer.innerHTML).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
+  });
+
+  it("draws a click's patch as a small box centred on it, kept after the pick", async () => {
+    const { layer } = overlaySetup("show");
+    act(() => {
+      fireEvent.pointerDown(layer, { clientX: 50, clientY: 40, button: 0, pointerId: 1 });
+      fireEvent.pointerUp(layer, { clientX: 50, clientY: 40, pointerId: 1 });
+    });
+    expect(layer.querySelector('[data-handle="shape"]')?.getAttribute("d")).toBe("M47 37 L53 37 L53 43 L47 43 Z");
+  });
+
+  it("keeps a thin box at least six pixels across", async () => {
+    const { layer } = overlaySetup("show");
+    act(() => {
+      fireEvent.pointerDown(layer, { clientX: 50, clientY: 40, button: 0, pointerId: 1 });
+      fireEvent.pointerMove(layer, { clientX: 52, clientY: 80, pointerId: 1 });
+    });
+    expect(layer.querySelector('[data-handle="shape"]')?.getAttribute("d")).toBe("M50 40 L56 40 L56 80 L50 80 Z");
+  });
+
   it("ends the picker on core's Escape", () => {
     const { tool } = overlaySetup("show");
     act(() => tool.onEscape?.());

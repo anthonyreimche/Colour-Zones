@@ -7,7 +7,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { AREA_RADIUS, MIN_X_DISTANCE } from "../src/curve-edit";
-import { BASE_LCH, PLOT_ASPECT, axisBackground, backgroundCells, pickedSpan } from "../src/graph-model";
+import { BASE_LCH, PLOT_ASPECT, axisBackground, backgroundCells, barColours, pickedSpan } from "../src/graph-model";
 import { activate } from "../src/index";
 import {
   CHANNELS,
@@ -28,6 +28,7 @@ import { bagPatch, qualified, readParams } from "../src/params";
 import { PRESETS } from "../src/presets";
 import { React } from "../src/rt";
 import { store } from "../src/store";
+import { gradients } from "./support/gradients";
 import { MUTED_INK, PRIMARY_INK, SURFACE_INK, fakeApi } from "./support/fake-api";
 
 const lightnessCurve: Curve = {
@@ -321,13 +322,14 @@ describe("graph", () => {
 
   it("names the select-by axis under the plot, and marks a picked colour on it", () => {
     const { editor } = setup();
-    expect(editor().axisGradient).toBe(axisBackground(CHANNELS.lightness, BASE_LCH, null));
+    const bar = (base: typeof BASE_LCH) => gradients.bands(barColours(CHANNELS.lightness, base));
+    expect(editor().axisGradient).toBe(axisBackground(bar(BASE_LCH), null));
     const picked = { mean: [50, 20, 0.3] as const, min: [30, 10, 0.2] as const, max: [70, 40, 0.4] as const };
     act(() => {
       store().getState().setPicker("show");
       store().getState().setPicked(picked, null);
     });
-    expect(editor().axisGradient).toBe(axisBackground(CHANNELS.lightness, picked.mean, pickedSpan(CHANNELS.lightness, picked)));
+    expect(editor().axisGradient).toBe(axisBackground(bar(picked.mean), pickedSpan(CHANNELS.lightness, picked)));
   });
 
   it("paints what the curve does to colours behind it, with the other two curves faint", () => {

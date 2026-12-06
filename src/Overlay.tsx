@@ -17,6 +17,26 @@ import { React, api } from "./rt";
 import type { CanvasTool, OverlayRect2 } from "./safelight";
 import { store, type UvBox } from "./store";
 
+/** The smallest box drawn, in px: a click's patch shows as this, centred on it. */
+const MIN_BOX = 6;
+
+/** `box`'s corners on screen, clockwise from the top left, at least MIN_BOX
+ *  across. */
+function boxCorners(box: UvBox, rect: OverlayRect2): { x: number; y: number }[] {
+  const point = box.x0 === box.x1 && box.y0 === box.y1;
+  const shift = point ? MIN_BOX / 2 : 0;
+  const left = rect.x + Math.min(box.x0, box.x1) * rect.w - shift;
+  const top = rect.y + Math.min(box.y0, box.y1) * rect.h - shift;
+  const right = left + Math.max(MIN_BOX, Math.abs(box.x1 - box.x0) * rect.w);
+  const bottom = top + Math.max(MIN_BOX, Math.abs(box.y1 - box.y0) * rect.h);
+  return [
+    { x: left, y: top },
+    { x: right, y: top },
+    { x: right, y: bottom },
+    { x: left, y: bottom },
+  ];
+}
+
 /** A frame point → image UV through the displayed image rect, clamped to the
  *  image when asked. Null when the point starts outside the image. */
 export function pointToUv(point: { x: number; y: number }, rect: OverlayRect2 | null, clamp = false): { x: number; y: number } | null {
@@ -133,22 +153,11 @@ export function ZonesTool({ rect }: { rect: OverlayRect2 }) {
   };
 
   const shown = drag ?? area;
+  const { HandleShape } = api.develop;
   const box = shown ? (
-    <div
-      style={{
-        position: "absolute",
-        left: rect.x + Math.min(shown.x0, shown.x1) * rect.w,
-        top: rect.y + Math.min(shown.y0, shown.y1) * rect.h,
-        width: Math.abs(shown.x1 - shown.x0) * rect.w,
-        height: Math.abs(shown.y1 - shown.y0) * rect.h,
-        minWidth: 6,
-        minHeight: 6,
-        transform: shown.x0 === shown.x1 && shown.y0 === shown.y1 ? "translate(-3px, -3px)" : undefined,
-        border: "1px solid rgba(255, 255, 255, 0.9)",
-        boxShadow: "0 0 0 1px rgba(0, 0, 0, 0.6)",
-        pointerEvents: "none",
-      }}
-    />
+    <svg width="100%" height="100%" style={{ position: "absolute", inset: 0, overflow: "visible", pointerEvents: "none" }}>
+      <HandleShape points={boxCorners(shown, rect)} closed />
+    </svg>
   ) : null;
 
   return (

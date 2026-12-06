@@ -24,6 +24,7 @@ import {
   PLOT_ASPECT,
   axisBackground,
   backgroundCells,
+  barColours,
   belowPlot,
   pickedSpan,
   toCurve,
@@ -290,7 +291,7 @@ export function ZonesGraph() {
         minNodes={1}
         maxNodes={MAX_NODES}
         aspect={PLOT_ASPECT}
-        axisGradient={axisBackground(p.selectBy, base, picked ? pickedSpan(p.selectBy, picked) : null)}
+        axisGradient={axisBackground(api.ui.gradients.bands(barColours(p.selectBy, base)), picked ? pickedSpan(p.selectBy, picked) : null)}
         paintBackground={paintBackground}
         paintOverlay={paintOverlay}
       />

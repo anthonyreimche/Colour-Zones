@@ -415,6 +415,13 @@ export interface EditSnapshot {
     local?: {
         to: number | null;
     };
+    /** Set on a step that turned panel `panelId`'s own switch
+     *  (PanelContribution.switch) on or off: it reads as its label alone, whatever
+     *  else the switch set with it. Needs Safelight 3.2.10. */
+    panelSwitch?: {
+        panelId: string;
+        on: boolean;
+    };
 }
 
 /** dateEdited: when the photo's edit last changed (catalog/edit-times), the
@@ -537,6 +544,49 @@ export interface PanelContribution {
      *  Masking panel's "+ Adjust" menu and each mask that adds it renders its own
      *  instance of `mask.component`. */
     mask?: MaskPanelContribution;
+    /** The effect's one on/off switch. Core draws it in the panel's dock header
+     *  and in the header of the panel's card in a mask (scoped to that mask),
+     *  writes `param` as one undo step named "<title> on" or "<title> off",
+     *  and while it is off tucks the panel's body away or greys it out, as
+     *  Preferences ▸ Interface ▸ Switched-off effects says; the header stays.
+     *  Leave your own Enabled toggle out of the panel. Header accessories are
+     *  told the panel has it (PanelHeaderContext.hasSwitch). Entries that aren't
+     *  the right kind are dropped at registration, with a warning. Needs
+     *  Safelight 3.2.10; older builds ignore it. */
+    switch?: PanelSwitchContribution;
+}
+
+/** PanelContribution.switch: the param that turns a panel's effect on. */
+export interface PanelSwitchContribution {
+    /** The qualified param ("<stageId>.<key>") that turns the effect on: a
+     *  boolean, or a number read as on from 0.5 up and written as 1 or 0. A
+     *  scope that stores none reads the param's registered default. */
+    param: string;
+    /** The key the switch flips inside a mask, where the mask's copy of the
+     *  effect is turned on by another param than the photo's. Defaults to
+     *  `param`. Needs Safelight 3.2.10. */
+    maskParam?: string;
+    /** The other values that go with the switch, written in the same step,
+     *  e.g. values worked out from the edit that only exist while it is on.
+     *  `params` is the scope's stored values (the photo's bag, or the mask's)
+     *  with the switch already flipped; an undefined value clears its key. */
+    patch?: (on: boolean, params: Readonly<Record<string, unknown>>) => Record<string, unknown>;
+    /** React hook, called as the switch draws (it may use other hooks): a
+     *  reason the effect can't apply here, e.g. "Works on RAW photos only",
+     *  holds the switch off with the reason as its tooltip and treats the
+     *  effect as off; undefined leaves it free. */
+    useDisabled?: () => string | undefined;
+    /** What the panel shows in place of its body while the switch is off,
+     *  whatever Switched-off effects says: controls that stay usable then,
+     *  such as one that turns the effect on by setting it up. It draws in the
+     *  same scope as the body (a mask's on its card). Needs Safelight 3.2.10. */
+    offBody?: ComponentType;
+    /** Called after each flip of the switch, once its step is in History,
+     *  with the scope it flipped in (the photo's, or the mask's on its card;
+     *  `maskId` says which), whose commits are made in your extension's name:
+     *  for what a flip should also do outside the edit, such as putting an
+     *  on-image line up. Needs Safelight 3.2.10. */
+    onFlip?: (on: boolean, scope: ParamScope) => void;
 }
 
 /** Per-mask instance of a panel: a compact variant rendered inside the Masking
@@ -2102,6 +2152,10 @@ export interface PanelHeaderContext {
      *  panels with no image effect (Histogram, Edit, Presets), so a preview eye can
      *  hide itself there. */
     previewable: boolean;
+    /** True when core draws the panel's own on/off switch in its header
+     *  (PanelContribution.switch), so an accessory offering an on/off of its own
+     *  can leave that panel out. Needs Safelight 3.2.10. */
+    hasSwitch: boolean;
 }
 
 /** A control rendered in EVERY panel's dock header (to the left of the title),
@@ -2388,6 +2442,17 @@ export interface SafelightAPI {
          *  (PanelContribution.mask) drawn inside reads and writes that mask through
          *  useMaskScope / useParamScope. Needs Safelight 3.2.0. */
         MaskScope: (props: MaskScopeProps) => JSX.Element | null;
+        /** A panel's own on/off switch (PanelContribution.switch) as core draws
+         *  it in the panel's dock header: put it in the `right` of a mask
+         *  sub-panel's card Section, with `api.develop.usePanelSwitch(panelId)`,
+         *  so it looks the same on the card. Draws nothing for null. Needs
+         *  Safelight 3.2.10. */
+        PanelSwitchButton: (props: PanelSwitchButtonProps) => JSX.Element | null;
+        /** The body a panel's own switch governs, as the dock governs it: left
+         *  out, or greyed out and out of reach, while the switch is off or held,
+         *  as Preferences ▸ Interface ▸ Switched-off effects says. With null it
+         *  shows its children as they are. Needs Safelight 3.2.10. */
+        PanelSwitchBody: (props: PanelSwitchBodyProps) => JSX.Element | null;
         /** The virtualized grid the Library draws its cells with: fixed-size
          *  cells, only the visible rows mounted, `scrollToIndex` kept in view.
          *  `direction: "horizontal"` makes it a strip that scrolls across, such as
@@ -2546,6 +2611,12 @@ export interface SafelightAPI {
          *  `pick: { paramBag }` samples a capture with that bag, to leave your own
          *  effect out of the sample. Needs Safelight 3.2.8. */
         ColourField(props: ColourFieldProps): import("react").JSX.Element;
+        /** Colour tracks for a Slider's `trackBackground` or NodeCurveEditor's
+         *  `axisGradient`, drawn as core's own colour bars draw them: `hue()`,
+         *  `saturation(hue)`, `lightness(hue)`, each through your own colour model
+         *  if you pass `toRgb` (as ColourField takes it), and `sample`, `stops`
+         *  and `bands` for a track no single model draws. Needs Safelight 3.2.10. */
+        gradients: TrackGradients;
     };
     /** React DOM's `createPortal`, from the app's copy, for a tooltip or popover
      *  that must escape its panel's clipping. Extension bundles can't import
@@ -3007,7 +3078,9 @@ export interface SafelightAPI {
          *  Space pans instead, and Escape lets go.
          *  One extension holds it at a time: the last to set it. Setting it lets
          *  a held canvas tool go (from Safelight 3.2.8). It is let go when the
-         *  extension stops. */
+         *  extension stops, and from Safelight 3.2.10 at a press in another
+         *  extension's panel or on a control another extension adds to a panel's
+         *  header (a mask sub-panel counts as its own extension's). */
         setPickDrag(tool: PickDragTool | null): void;
         /** React hook: whether this extension holds the pick-drag tool. */
         usePickDragHeld(): boolean;
@@ -3263,8 +3336,11 @@ export interface SafelightAPI {
         brushTipThumbnail: typeof brushTipThumbnail;
         /** A point to drag on the photo, such as a control point or a line's end,
          *  drawn inside your overlay's `<svg>` at `at` (useDevelopOverlay
-         *  coordinates): a light dot on a dark halo, dimmed until it is `hot` or
-         *  `selected`, the look every on-image tool shares. With `onPointerDown`
+         *  coordinates): a dot in the theme's text colour on a halo of its base
+         *  surface (from 3.2.10; a white dot on a dark halo before), dimmed until
+         *  it is `hot` or `selected`, the look every on-image tool shares. To draw
+         *  a mark of your own that matches, fill it with `api.ui.tokens.textPrimary`
+         *  over `api.ui.tokens.surface0`. With `onPointerDown`
          *  it takes a press within a 10 px grab, under `cursor` (a cursor token,
          *  "crop-move" by default) and `title`; the grab gets the drag's other
          *  pointer events and any data attributes you pass. It lights itself
@@ -3274,15 +3350,30 @@ export interface SafelightAPI {
          *  Needs Safelight 3.2.9. */
         HandleDot: typeof HandleDot;
         /** A line to drag on the photo, such as a graduated filter's, from `from`
-         *  to `to`, drawn as HandleDot is: light on a dark halo, thicker while
-         *  `hot` and full white while selected, with a grab 10 px either side.
+         *  to `to`, drawn as HandleDot is, in the theme's colours: thicker while
+         *  `hot` and at full strength while selected, with a grab 10 px either side.
          *  Needs Safelight 3.2.9. */
         HandleLine: typeof HandleLine;
         /** A ring of `radius` px around `at` to drag, such as how far a control
          *  point reaches, drawn as HandleLine is. Only the ring takes a press,
          *  6 px either side of it, so a dot inside a small ring keeps its own;
-         *  its cursor is "crop-resize-ew" by default. Needs Safelight 3.2.9. */
+         *  its cursor is "crop-resize-ew" by default. Needs Safelight 3.2.9.
+         *  From 3.2.10 a line or ring can be `dashed`, a line's grab can reach
+         *  `grab` px either side, a dot can show a `swatch` colour or a `glyph`
+         *  ("remove", "split"), and any handle given a `label` takes the keyboard
+         *  focus and `onKeyDown`, read out as a button or, with `role="slider"`,
+         *  a slider saying `valueText`. */
         HandleRing: typeof HandleRing;
+        /** An outline through `points` on the photo, drawn as HandleLine is:
+         *  `closed` for a box or a triangle, `filled` for a small marker (filled
+         *  with the mark, dimmed as a dot is until lit), `dashed` for a guide.
+         *  With `onPointerDown` it takes a press along its outline, or anywhere on
+         *  it when filled. Needs Safelight 3.2.10. */
+        HandleShape: typeof HandleShape;
+        /** A few words on the photo at `at`, in the handles' colours (the theme's
+         *  text colour haloed in its base surface), centred unless `anchor` says;
+         *  a mark only, the pointer passes through. Needs Safelight 3.2.10. */
+        HandleLabel: typeof HandleLabel;
         /** Whole steps from wheel events, for a value that moves a step a notch:
          *  `push` each wheel event and move by what it returns, positive for a
          *  scroll up. A mouse notch is a step whatever the display scale makes of
@@ -3318,6 +3409,12 @@ export interface SafelightAPI {
         /** React hook: the panels that can be added to a mask, in their order.
          *  Needs Safelight 3.2.0. */
         useMaskPanels(): MaskPanelEntry[];
+        /** React hook: panel `panelId`'s own on/off switch
+         *  (PanelContribution.switch) in the scope it is drawn in, a mask's inside
+         *  a MaskScope, or null for a panel without one. Hand it to
+         *  components.PanelSwitchButton and components.PanelSwitchBody, as the
+         *  Masking panel does on each sub-panel's card. Needs Safelight 3.2.10. */
+        usePanelSwitch(panelId: string): PanelSwitchProps | null;
         /** React hook: whether the open photo is stored with an older process
          *  version than the current one ("Update processing" applies), where an
          *  extension's values in a mask don't run. Needs Safelight 3.2.0. */
@@ -4799,6 +4896,10 @@ export interface AppSettings {
     /** Floating dock panels can be given a height by their bottom edge and
      *  corner. Needs Safelight 3.2.8. */
     floatPanelHeight: boolean;
+    /** What `Section` does with its body while its `enabled` is false:
+     *  "hide", the default, or "dim", greyed out and out of reach. Preferences ▸
+     *  Interface ▸ Switched-off effects. Needs Safelight 3.2.10. */
+    offEffectControls: "hide" | "dim";
     highContrast: boolean;
     strongFocus: boolean;
     colorVisionFilter: ColorVisionFilter;
@@ -5220,6 +5321,11 @@ export interface NativeGpuBridge {
     /** The develop renderer couldn't start on this launch's graphics backend
      *  however often it tried: the next launch draws in software. */
     rendererFailed(detail: string): Promise<NativeGpuBackendState | null>;
+    /** An image model asked for the graphics card and found one or not; `restart`
+     *  when the next launch starts it for the model (Vulkan on Linux). */
+    graphicsCardFound(found: boolean): Promise<{
+        restart: boolean;
+    }>;
     /** Keeps the change this launch is trying. */
     keepChange(): Promise<NativeGpuBackendState | null>;
     /** Goes back from the change this launch is trying, restarting Safelight. */
@@ -5497,7 +5603,7 @@ export type NativeGitAnswer = {
 /** A project's history in the main process (electron/ipc/git.cjs). Every call
  *  names the project's working dir first. */
 export type NativeGitBridge = {
-    [K in "open" | "close" | "info" | "tree" | "putTexts" | "putFiles" | "commit" | "read" | "readBytes" | "log" | "mergeBase" | "resolve" | "isAncestor" | "branches" | "createBranch" | "switchBranch" | "moveBranch" | "renameBranch" | "deleteBranch" | "tags" | "createTag" | "deleteTag" | "remotes" | "addRemote" | "removeRemote" | "fetch" | "push" | "cancel" | "pack" | "unpack"]: (...args: unknown[]) => Promise<NativeGitAnswer>;
+    [K in "open" | "close" | "info" | "tree" | "putTexts" | "putFiles" | "commit" | "read" | "readBytes" | "log" | "mergeBase" | "resolve" | "isAncestor" | "branches" | "branchNameProblem" | "createBranch" | "switchBranch" | "moveBranch" | "renameBranch" | "deleteBranch" | "tags" | "createTag" | "deleteTag" | "remotes" | "addRemote" | "removeRemote" | "fetch" | "push" | "cancel" | "pack" | "unpack"]: (...args: unknown[]) => Promise<NativeGitAnswer>;
 } & {
     onChanged(cb: (event: {
         gitdir: unknown;
@@ -6442,6 +6548,14 @@ export interface GitPack {
  *  - "not-yet": not in this build. */
 export type GitErrorCode = "unavailable" | "no-project" | "not-initialized" | "not-open" | "read-only-folder" | "read-only-open" | "main-window-only" | "author-needed" | "not-found" | "name-taken" | "bad-name" | "bad-path" | "moved" | "too-new" | "too-large" | "damaged" | "auth-required" | "remote-refused" | "remote-rejected" | "remote-unsupported" | "network" | "cancelled" | "not-yet";
 
+/** Why a name can't start a branch: the code branches.create would reject
+ *  with, and core's reason in words ("A name can't hold spaces...", "There is a
+ *  branch called Warm already."). */
+export interface GitNameProblem {
+    code: "bad-name" | "name-taken";
+    message: string;
+}
+
 /** What every api.git call rejects with: an Error whose `code` says why, and
  *  `detail` names what it failed on (a remote's address, a ref). */
 export type GitErrorLike = Error & {
@@ -6501,6 +6615,11 @@ export interface GitAPI {
             current: boolean;
         }[]>;
         create(name: string, from?: GitRef): Promise<void>;
+        /** Why create would refuse `name`, or null when it would take it: git's
+         *  and the file system's rules, and a branch already named so, case
+         *  aside. Asks before anything is made, so an extension can refuse a name
+         *  before it commits or switches. Needs Safelight 3.2.10. */
+        nameProblem(name: string): Promise<GitNameProblem | null>;
         /** Commit first if needed, move HEAD, write the branch's state back. */
         switch(name: string): Promise<GitWriteResult>;
         rename(from: string, to: string): Promise<void>;
@@ -6976,6 +7095,292 @@ export interface DevelopParams {
     processVersion: number;
 }
 
+// src/extensions/api/develop.ts
+
+/** Where a panel's extension params live: the photo's bag, or one mask's.
+ *  Reads see the store as it is now, not as the render was handed it, so a
+ *  drag's handler can start each step from the last one's write. */
+export interface ParamScope {
+    /** The mask being edited, or null for the photo's own values. */
+    maskId: string | null;
+    /** A param by qualified key ("{stageId}.{key}"). Reads fall back to the
+     *  param's registered default when the scope stores nothing. */
+    getParam(key: string): unknown;
+    /** The values the scope stores, by qualified key, without defaults: the
+     *  photo's paramBag or the mask's bag. */
+    getParams(): Readonly<Record<string, unknown>>;
+    /** Writes several params in one update; an undefined value clears its key. */
+    setParams(patch: Record<string, unknown>): void;
+    /** End the gesture: one undo step with this label. */
+    commit(label: string): void;
+}
+
+export interface MaskParamScope extends ParamScope {
+    maskId: string;
+    /** Core local adjustments — relative strengths, all -100..100, 0 = none. */
+    adj: MaskAdjustments;
+    setAdj(patch: Partial<MaskAdjustments>): void;
+    /** Structured blocks; present only while their sub-panel is added. */
+    hsl: HSLAdjustments | undefined;
+    setHsl(value: HSLAdjustments): void;
+    toneCurve: ToneCurves | undefined;
+    setToneCurve(value: ToneCurves): void;
+    setParam(key: string, value: unknown): void;
+}
+
+/** The box the displayed image occupies, in the canvas's pixels. */
+export interface OverlayRect2 {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+}
+
+/** An extension's on-image tool that takes the canvas over while it is held. */
+export interface CanvasTool {
+    /** Drawn over the image, inside the view: `rect` is the box the frame
+     *  shows. Reads the canvas mapping with api.develop.useDevelopOverlay. */
+    overlay: ComponentType<{
+        rect: OverlayRect2;
+    }>;
+    /** Whether zoom and pan still reach the canvas under the overlay. */
+    zoomable?: boolean;
+    /** The params the live view draws while the tool is held, from the edit's
+     *  (crop mode draws the whole image past the crop). View-only: the edit is
+     *  untouched. */
+    viewParams?(params: DevelopParams): DevelopParams;
+    /** Escape was pressed: core lets the tool go after this. */
+    onEscape?(): void;
+    /** A shortcut's action (keybinding id, e.g. "brush.larger") pressed while
+     *  the tool is held: whether the tool took it. Core acts on one it didn't. */
+    onAction?(action: string): boolean;
+    /** Whether the tool would take `action` now, without acting: a key another
+     *  handler also binds (Delete) is left to the tool when it would. */
+    wants?(action: string): boolean;
+}
+
+/** "pre-output": the signed colour every stage has finished with, as the
+ *  output stage receives it. "output": what the output stage makes of it in
+ *  sRGB, in [0, 1]. "scene": the scene-linear colour the display transform
+ *  receives, signed, before any display tool. "decode": the linear colour
+ *  the decode and noise-reduction stages leave, ahead of the built-in noise
+ *  reduction, white balance and every later tool (Safelight 3.2.6). "mask":
+ *  the scene-linear colour the mask components compare (after white balance
+ *  and the tone tools, before any mask applies), over the whole uncropped
+ *  source in source UV, without the crop or the geometry stages: row 0 is
+ *  source v 0, the orientation of a brush dab's y. Needs Safelight 3.2.8.
+ *  "stage-input": the colour the stage `stage` names receives, right ahead of
+ *  its own block and its mask copies, in the view's frame as at "scene":
+ *  `lin` for a stage from decode through tone-map, `c` for a display stage.
+ *  A dormant stage's input is taken where it would run. Needs Safelight
+ *  3.2.9; check api.develop.capturePoints, since 3.2.8 draws a point it
+ *  doesn't know as "output" and labels the frame with the point asked for. */
+export type CapturePoint = "pre-output" | "output" | "scene" | "decode" | "mask" | "stage-input";
+
+export interface FloatCaptureOptions {
+    /** Default linear Rec.709. */
+    space?: StageSpace;
+    /** Default "pre-output". */
+    point?: CapturePoint;
+    /** For "stage-input": the id of the stage whose input is read, as it was
+     *  registered. The frame is null for an id that isn't registered, a
+     *  geometry stage, a view-only stage, a stage of another display transform
+     *  and a stage the GPU refused. Needs Safelight 3.2.9. */
+    stage?: string;
+    /** Merged over the photo's extension-stage params for this capture only. */
+    paramBag?: Record<string, unknown>;
+    /** For renderPhotoFloatFrame at "mask": the frame's long edge in pixels, up
+     *  to 2048 (default 640). Other photo frames are read small and ignore it.
+     *  Needs Safelight 3.2.8. */
+    maxEdge?: number;
+}
+
+/** What a live capture (captureFloatFrame) takes: the options of any float
+ *  frame, and the size it is read at. */
+export type LiveFloatCaptureOptions = FloatCaptureOptions & {
+    /** The frame's long edge in pixels. */
+    maxEdge?: number;
+};
+
+/** A frame as floats: RGBA, top-down, in `space`. Alpha is 1. */
+export interface FloatFrame {
+    data: Float32Array;
+    width: number;
+    height: number;
+    space: StageSpace;
+    point: CapturePoint;
+    /** For a "stage-input" frame: the stage whose input it is. Needs Safelight
+     *  3.2.9. */
+    stage?: string;
+    /** For a "mask" frame: what the colour the mask components compare is made
+     *  from, as api.develop.maskInputKey keys it: compare it with the key a
+     *  saved result was made from. Needs Safelight 3.2.8. */
+    inputKey?: string;
+    /** For a "mask" frame: false while it was drawn from a stand-in for the
+     *  photo (the camera preview before a RAW decodes), true from the photo's
+     *  own decode. Needs Safelight 3.2.8. */
+    finalSource?: boolean;
+}
+
+/** The developed frame of the whole image, untransformed and uncropped, as
+ *  RGBA8 rows from the top. */
+export interface DevelopedPixels {
+    data: Uint8Array;
+    width: number;
+    height: number;
+}
+
+/** A panel that can be added to a mask (PanelContribution.mask). */
+export interface MaskPanelEntry {
+    /** The panel's id: what a mask's `panels` list holds. */
+    id: string;
+    title: string;
+    /** The values the sub-panel owns on a mask (MaskPanelContribution.owns). */
+    owns: readonly string[];
+    component: ComponentType;
+    /** Whether it owns an extension's params, which run in the mask only at
+     *  the current processing. */
+    extensionParams: boolean;
+}
+
+/** A panel's own switch (PanelContribution.switch) as the kit Section takes
+ *  it (api.develop.usePanelSwitch). */
+export interface PanelSwitchProps {
+    /** Whether the param says the effect is on. */
+    enabled: boolean;
+    /** Writes the param, with the switch's `patch`, as one undo step named
+     *  "<title> on" or "<title> off". */
+    onEnabledChange: (on: boolean) => void;
+    /** The panel's reason the effect can't apply here; the switch is held off. */
+    switchDisabled?: string;
+    /** What the panel shows in place of its body while the switch is off
+     *  (PanelSwitchContribution.offBody). */
+    offBody?: ComponentType;
+}
+
+/** Core's auto adjustments (api.develop.autoAdjust). */
+export interface AutoAdjust {
+    whiteBalance: () => Promise<void>;
+    whiteBalanceAt: (point: CanvasPoint) => Promise<void>;
+    tone: () => Promise<void>;
+    /** Auto Tone (`tone`), Auto White Balance (`whiteBalance`) or both for any
+     *  catalogue photo, open or not, without committing anything: core's own
+     *  steps, each measured on a renderPhotoFrame frame of the values the last
+     *  step set, until they settle. Resolves to the values reached for the
+     *  adjustments asked for (Exposure, Contrast, Highlights, Shadows, Whites
+     *  and Blacks; Temp and Tint), for you to apply, or null for a photo the
+     *  catalogue doesn't hold or one a frame of couldn't be rendered. It starts
+     *  from `params` and `paramBag`, by default the photo's edit as it stands
+     *  (Develop's live values for the open photo, its saved edit for any
+     *  other), and solves white balance against the as-shot temperature the
+     *  frame is drawn with. Each pass costs a renderPhotoFrame, up to 8, or 10
+     *  for both. Needs Safelight 3.2.9. */
+    forPhoto: (photoId: string, options: PhotoAutoAdjustOptions) => Promise<PhotoAutoAdjustResult | null>;
+}
+
+/** Core's white-balance model (api.develop.whiteBalance): the blackbody curve
+ *  the White Balance stage and the Auto buttons translate Kelvin through, so a
+ *  stored Temp means the same thing to you as to the render. Gains are
+ *  linear-light and green-normalized. Needs Safelight 3.2.9. */
+export interface WhiteBalanceModel {
+    /** The lowest Temp, in Kelvin, the slider and the solves reach. */
+    readonly TEMPERATURE_MIN: number;
+    /** The highest Temp, in Kelvin. */
+    readonly TEMPERATURE_MAX: number;
+    /** Tint runs from -TINT_RANGE (green) to +TINT_RANGE (magenta). */
+    readonly TINT_RANGE: number;
+    readonly blackbodyLinear: typeof blackbodyLinear;
+    /** The red, green and blue gains for Temp `kelvin` on a photo shot at
+     *  `asShotKelvin`, without Tint: unity where the two agree. */
+    readonly gain: typeof whiteBalanceGain;
+    /** The gains the stage multiplies a pixel by for Temp, Tint and the
+     *  photo's process version (from 2, a neutral keeps its luminance). */
+    readonly gains: typeof whiteBalanceGains;
+    /** The green gain Tint `tint` gives. */
+    readonly tintGain: typeof tintGain;
+    /** The Tint that gives green gain `gain`. */
+    readonly tintForGreenGain: typeof tintForGreenGain;
+    /** The Temp whose gains give `Math.log(gainR / gainB)`, measured against
+     *  `asShotKelvin` (6500 K by default). */
+    readonly kelvinForGainRatio: typeof kelvinForGainRatio;
+    /** The as-shot Temp a camera's red, green and blue multipliers imply, to
+     *  the slider's 10 K, or undefined for a channel that isn't positive. */
+    readonly kelvinFromGains: typeof kelvinFromWhiteBalanceGains;
+}
+
+/** One of core's develop values as its panel shows it (api.develop.controls).
+ *  Needs Safelight 3.2.9. */
+export interface DevelopControlInfo {
+    /** The stored key, dotted into a structured value: "exposure",
+     *  "vignette.amount", "hsl.saturation.blue". */
+    key: string;
+    /** As the panel labels it. */
+    label: string;
+    /** The panel section: "Basic", "Vignette", "Shadows". */
+    group: string;
+    /** The official extension whose panel shows it, such as "safelight.basic";
+     *  "core" for one Safelight holds itself. */
+    toolId: string;
+    /** A number with a range, an on/off switch, one of `choices`, or an id. */
+    kind: "number" | "switch" | "choice" | "id";
+    min?: number;
+    max?: number;
+    /** The slider's step. */
+    step?: number;
+    /** The places the panel prints. */
+    decimals?: number;
+    unit?: ControlUnit;
+    choices?: readonly {
+        value: string;
+        label: string;
+    }[];
+    /** "asShot" for Temp, whose default is the photo's as-shot temperature. */
+    defaultFrom?: "asShot";
+    /** What a fresh edit holds; Temp's is the open photo's as-shot. */
+    default: number | boolean | string | undefined;
+}
+
+/** The photo's geometry (api.develop.geometry): the crop, and the matrices
+ *  between the transformed image and the source, each 3×3 row-major on image
+ *  coordinates (0 to 1, from the top-left). Needs Safelight 3.2.9. */
+export interface PhotoGeometry {
+    /** The region of the transformed image the frame shows. */
+    region: CropRect;
+    /** The transformed image to the source: where a point of the frame reads. */
+    inverse: number[];
+    /** The source to the transformed image. */
+    forward: number[];
+}
+
+/** How a non-RAW photo's 8-bit codes become linear Rec.709
+ *  (api.develop.registerInputProfiles). Nothing is clamped, so a colour
+ *  outside sRGB arrives as negative channels, as it does from a RAW. */
+export interface InputTransform {
+    /** Encoded [0, 1] to linear, one table a channel (red, green, blue), each
+     *  2 to 65536 finite samples at even steps, all three the same length. A
+     *  code between two samples is interpolated linearly. */
+    trc: [Float32Array, Float32Array, Float32Array];
+    /** Profile-linear RGB to linear Rec.709 (D65), row-major: 9 finite numbers. */
+    toRec709: number[];
+}
+
+/** The photo an InputProfileResolver is asked about. */
+export interface InputProfilePhoto {
+    id: string;
+    filename: string;
+    /** The token api.catalog.setInputProfile stored for it, if any. */
+    inputProfile?: string;
+}
+
+/** The one extension that turns non-RAW photos into linear Rec.709
+ *  (api.develop.registerInputProfiles). */
+export interface InputProfileResolver {
+    /** The transform for `photo`, whose original is `file`; null leaves the
+     *  photo to the browser's own decode (sRGB, as without a resolver). A
+     *  throw, an answer later than 3 s or an invalid transform counts as null. */
+    resolve(photo: InputProfilePhoto, file: Blob): Promise<InputTransform | null>;
+}
+
 // src/extensions/api/export.ts
 
 export type ExportFormat = "image/jpeg" | "image/png" | "image/webp" | "image/tiff";
@@ -7208,8 +7613,10 @@ export interface SliderProps {
     hideValue?: boolean;
     /** Narrow label and value, for tight columns. */
     compact?: boolean;
-    /** CSS background for the track (e.g. a hue gradient), drawn with a thumb
-     *  marker instead of the filled bar. */
+    /** CSS background for the track (e.g. a hue gradient from
+     *  `api.ui.gradients`), drawn in place of the filled bar, with the knob
+     *  showing the value. From Safelight 3.2.10 it sits on the plain slider's own
+     *  track, with its knob. */
     trackBackground?: string;
     onChange: (value: number) => void;
     onCommit?: () => void;
@@ -7313,6 +7720,19 @@ export interface SlotProps {
 
 export interface MaskScopeProps {
     maskId: string;
+    children: ReactNode;
+}
+
+export interface PanelSwitchButtonProps {
+    /** What api.develop.usePanelSwitch gives; null draws nothing. */
+    panelSwitch: PanelSwitchProps | null;
+    /** The panel's title: the switch's name and tooltip. */
+    title: string;
+}
+
+export interface PanelSwitchBodyProps {
+    /** What api.develop.usePanelSwitch gives; null shows the body as it is. */
+    panelSwitch: PanelSwitchProps | null;
     children: ReactNode;
 }
 
@@ -7555,6 +7975,21 @@ export interface SectionProps {
     /** Called with the state the header asks for each time it is clicked.
      *  Needs Safelight 3.2.9. */
     onOpenChange?: (open: boolean) => void;
+    /** Whether the effect this section holds is on. While it is false the body
+     *  follows Preferences ▸ Interface ▸ Switched-off effects: left out, so only
+     *  the header shows (the default), or greyed out and out of reach of the
+     *  pointer, wheel and keyboard. Left undefined, the body always shows. Used
+     *  alone, for an effect with its own way to turn off such as a mode named
+     *  Off (kept outside this section), the whole section, header too, is left
+     *  out or greyed out. Needs Safelight 3.2.10. */
+    enabled?: boolean;
+    /** Draws the effect's on/off switch at the end of the header, after
+     *  `right`, with core's tooltip, and is called with the state it asks for.
+     *  Pass `enabled` with it. Needs Safelight 3.2.10. */
+    onEnabledChange?: (on: boolean) => void;
+    /** Holds the switch off, with this as its tooltip, where the effect doesn't
+     *  apply, such as a RAW-only effect on a JPEG. Needs Safelight 3.2.10. */
+    switchDisabled?: string;
 }
 
 export interface CardProps {
@@ -7893,7 +8328,7 @@ export interface UIKit {
     /** A row of colour swatches, one chosen. Needs Safelight 3.2.10. */
     ColourSwatches: (props: ColourSwatchesProps) => JSX.Element;
     Field: (props: FieldProps) => JSX.Element;
-    Section: (props: SectionProps) => JSX.Element;
+    Section: (props: SectionProps) => JSX.Element | null;
     Card: (props: CardProps) => JSX.Element;
     /** A small label: a 9px pill, or with a `tone` or `onRemove` a chip, such
      *  as a keyword, in the look of Preferences ▸ Interface ▸ Chip style. */
@@ -8447,6 +8882,73 @@ export interface ColourFieldProps {
     title?: string;
 }
 
+// src/ui/track-gradients.ts
+
+/** An extension's colour model: hue in degrees, saturation and lightness in
+ *  percent, to display sRGB 0 to 1. ColourField takes the same function. */
+export type TrackColourModel = (hue: number, saturation: number, lightness: number) => Rgb;
+
+export interface HueTrackOptions {
+    /** Percent, 0 to 100. Default 100. */
+    saturation?: number;
+    /** Percent, 0 to 100. Default 50. */
+    lightness?: number;
+    /** The hue at the track's left end, in degrees. Default 0. */
+    from?: number;
+    /** The hue at the track's right end, in degrees. Default 360. */
+    to?: number;
+    /** How many colours the track is drawn from, ends included. Default 13. */
+    stops?: number;
+    /** Default: HSL. */
+    toRgb?: TrackColourModel;
+}
+
+export interface SaturationTrackOptions {
+    /** Percent, 0 to 100. Default 50. */
+    lightness?: number;
+    /** The colour at the left end in place of the model's saturation 0, such
+     *  as a dark grey; the track blends from it to the full hue. */
+    neutral?: Rgb;
+    /** How many colours the track is drawn from, ends included. Default 11. */
+    stops?: number;
+    /** Default: HSL. */
+    toRgb?: TrackColourModel;
+}
+
+export interface LightnessTrackOptions {
+    /** Percent, 0 to 100. Default 100. */
+    saturation?: number;
+    /** How many colours the track is drawn from, ends included. Default 11. */
+    stops?: number;
+    /** Default: HSL. */
+    toRgb?: TrackColourModel;
+}
+
+/** A colour on a track: evenly spaced among its neighbours, or `at` a place
+ *  along it, 0 to 1. */
+export type TrackStop = Rgb | {
+    colour: Rgb;
+    at: number;
+};
+
+/** CSS `linear-gradient`s for slider tracks, drawn as core's own colour bars
+ *  draw them. Needs Safelight 3.2.10. */
+export interface TrackGradients {
+    /** The hue wheel, left to right, at one saturation and lightness. */
+    hue(options?: HueTrackOptions): string;
+    /** One hue from no saturation to full. `hue` in degrees. */
+    saturation(hue: number, options?: SaturationTrackOptions): string;
+    /** One hue from black, through the colour, to white. `hue` in degrees. */
+    lightness(hue: number, options?: LightnessTrackOptions): string;
+    /** `colour(t)` for t from 0 at the left to 1 at the right, at `stops`
+     *  evenly spaced places (default 13), for a track a single model can't draw. */
+    sample(colour: (t: number) => Rgb, stops?: number): string;
+    /** The colours given, left to right. */
+    stops(colours: readonly TrackStop[]): string;
+    /** Each colour a hard-edged band of equal width, left to right. */
+    bands(colours: readonly Rgb[]): string;
+}
+
 // src/state/presets-store.ts
 
 export interface Preset {
@@ -8685,6 +9187,7 @@ declare function OptionRow<T extends string | number>({ value, options, onChange
     options: {
         value: T;
         label: string;
+        title?: string;
     }[];
     onChange: (v: T) => void;
 }): import("react").JSX.Element;
@@ -8738,277 +9241,6 @@ export interface DevelopOverlayState {
      *  Develop holds, where zoom is measured in the photo's own pixels: the
      *  decoded width over the source's. Needs Safelight 3.2.7. */
     zoomScale: number;
-}
-
-// src/extensions/api/develop.ts
-
-/** Where a panel's extension params live: the photo's bag, or one mask's.
- *  Reads see the store as it is now, not as the render was handed it, so a
- *  drag's handler can start each step from the last one's write. */
-export interface ParamScope {
-    /** The mask being edited, or null for the photo's own values. */
-    maskId: string | null;
-    /** A param by qualified key ("{stageId}.{key}"). Reads fall back to the
-     *  param's registered default when the scope stores nothing. */
-    getParam(key: string): unknown;
-    /** The values the scope stores, by qualified key, without defaults: the
-     *  photo's paramBag or the mask's bag. */
-    getParams(): Readonly<Record<string, unknown>>;
-    /** Writes several params in one update; an undefined value clears its key. */
-    setParams(patch: Record<string, unknown>): void;
-    /** End the gesture: one undo step with this label. */
-    commit(label: string): void;
-}
-
-export interface MaskParamScope extends ParamScope {
-    maskId: string;
-    /** Core local adjustments — relative strengths, all -100..100, 0 = none. */
-    adj: MaskAdjustments;
-    setAdj(patch: Partial<MaskAdjustments>): void;
-    /** Structured blocks; present only while their sub-panel is added. */
-    hsl: HSLAdjustments | undefined;
-    setHsl(value: HSLAdjustments): void;
-    toneCurve: ToneCurves | undefined;
-    setToneCurve(value: ToneCurves): void;
-    setParam(key: string, value: unknown): void;
-}
-
-/** The box the displayed image occupies, in the canvas's pixels. */
-export interface OverlayRect2 {
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-}
-
-/** An extension's on-image tool that takes the canvas over while it is held. */
-export interface CanvasTool {
-    /** Drawn over the image, inside the view: `rect` is the box the frame
-     *  shows. Reads the canvas mapping with api.develop.useDevelopOverlay. */
-    overlay: ComponentType<{
-        rect: OverlayRect2;
-    }>;
-    /** Whether zoom and pan still reach the canvas under the overlay. */
-    zoomable?: boolean;
-    /** The params the live view draws while the tool is held, from the edit's
-     *  (crop mode draws the whole image past the crop). View-only: the edit is
-     *  untouched. */
-    viewParams?(params: DevelopParams): DevelopParams;
-    /** Escape was pressed: core lets the tool go after this. */
-    onEscape?(): void;
-    /** A shortcut's action (keybinding id, e.g. "brush.larger") pressed while
-     *  the tool is held: whether the tool took it. Core acts on one it didn't. */
-    onAction?(action: string): boolean;
-    /** Whether the tool would take `action` now, without acting: a key another
-     *  handler also binds (Delete) is left to the tool when it would. */
-    wants?(action: string): boolean;
-}
-
-/** "pre-output": the signed colour every stage has finished with, as the
- *  output stage receives it. "output": what the output stage makes of it in
- *  sRGB, in [0, 1]. "scene": the scene-linear colour the display transform
- *  receives, signed, before any display tool. "decode": the linear colour
- *  the decode and noise-reduction stages leave, ahead of the built-in noise
- *  reduction, white balance and every later tool (Safelight 3.2.6). "mask":
- *  the scene-linear colour the mask components compare (after white balance
- *  and the tone tools, before any mask applies), over the whole uncropped
- *  source in source UV, without the crop or the geometry stages: row 0 is
- *  source v 0, the orientation of a brush dab's y. Needs Safelight 3.2.8.
- *  "stage-input": the colour the stage `stage` names receives, right ahead of
- *  its own block and its mask copies, in the view's frame as at "scene":
- *  `lin` for a stage from decode through tone-map, `c` for a display stage.
- *  A dormant stage's input is taken where it would run. Needs Safelight
- *  3.2.9; check api.develop.capturePoints, since 3.2.8 draws a point it
- *  doesn't know as "output" and labels the frame with the point asked for. */
-export type CapturePoint = "pre-output" | "output" | "scene" | "decode" | "mask" | "stage-input";
-
-export interface FloatCaptureOptions {
-    /** Default linear Rec.709. */
-    space?: StageSpace;
-    /** Default "pre-output". */
-    point?: CapturePoint;
-    /** For "stage-input": the id of the stage whose input is read, as it was
-     *  registered. The frame is null for an id that isn't registered, a
-     *  geometry stage, a view-only stage, a stage of another display transform
-     *  and a stage the GPU refused. Needs Safelight 3.2.9. */
-    stage?: string;
-    /** Merged over the photo's extension-stage params for this capture only. */
-    paramBag?: Record<string, unknown>;
-    /** For renderPhotoFloatFrame at "mask": the frame's long edge in pixels, up
-     *  to 2048 (default 640). Other photo frames are read small and ignore it.
-     *  Needs Safelight 3.2.8. */
-    maxEdge?: number;
-}
-
-/** What a live capture (captureFloatFrame) takes: the options of any float
- *  frame, and the size it is read at. */
-export type LiveFloatCaptureOptions = FloatCaptureOptions & {
-    /** The frame's long edge in pixels. */
-    maxEdge?: number;
-};
-
-/** A frame as floats: RGBA, top-down, in `space`. Alpha is 1. */
-export interface FloatFrame {
-    data: Float32Array;
-    width: number;
-    height: number;
-    space: StageSpace;
-    point: CapturePoint;
-    /** For a "stage-input" frame: the stage whose input it is. Needs Safelight
-     *  3.2.9. */
-    stage?: string;
-    /** For a "mask" frame: what the colour the mask components compare is made
-     *  from, as api.develop.maskInputKey keys it: compare it with the key a
-     *  saved result was made from. Needs Safelight 3.2.8. */
-    inputKey?: string;
-    /** For a "mask" frame: false while it was drawn from a stand-in for the
-     *  photo (the camera preview before a RAW decodes), true from the photo's
-     *  own decode. Needs Safelight 3.2.8. */
-    finalSource?: boolean;
-}
-
-/** The developed frame of the whole image, untransformed and uncropped, as
- *  RGBA8 rows from the top. */
-export interface DevelopedPixels {
-    data: Uint8Array;
-    width: number;
-    height: number;
-}
-
-/** A panel that can be added to a mask (PanelContribution.mask). */
-export interface MaskPanelEntry {
-    /** The panel's id: what a mask's `panels` list holds. */
-    id: string;
-    title: string;
-    /** The values the sub-panel owns on a mask (MaskPanelContribution.owns). */
-    owns: readonly string[];
-    component: ComponentType;
-    /** Whether it owns an extension's params, which run in the mask only at
-     *  the current processing. */
-    extensionParams: boolean;
-}
-
-/** Core's auto adjustments (api.develop.autoAdjust). */
-export interface AutoAdjust {
-    whiteBalance: () => Promise<void>;
-    whiteBalanceAt: (point: CanvasPoint) => Promise<void>;
-    tone: () => Promise<void>;
-    /** Auto Tone (`tone`), Auto White Balance (`whiteBalance`) or both for any
-     *  catalogue photo, open or not, without committing anything: core's own
-     *  steps, each measured on a renderPhotoFrame frame of the values the last
-     *  step set, until they settle. Resolves to the values reached for the
-     *  adjustments asked for (Exposure, Contrast, Highlights, Shadows, Whites
-     *  and Blacks; Temp and Tint), for you to apply, or null for a photo the
-     *  catalogue doesn't hold or one a frame of couldn't be rendered. It starts
-     *  from `params` and `paramBag`, by default the photo's edit as it stands
-     *  (Develop's live values for the open photo, its saved edit for any
-     *  other), and solves white balance against the as-shot temperature the
-     *  frame is drawn with. Each pass costs a renderPhotoFrame, up to 8, or 10
-     *  for both. Needs Safelight 3.2.9. */
-    forPhoto: (photoId: string, options: PhotoAutoAdjustOptions) => Promise<PhotoAutoAdjustResult | null>;
-}
-
-/** Core's white-balance model (api.develop.whiteBalance): the blackbody curve
- *  the White Balance stage and the Auto buttons translate Kelvin through, so a
- *  stored Temp means the same thing to you as to the render. Gains are
- *  linear-light and green-normalized. Needs Safelight 3.2.9. */
-export interface WhiteBalanceModel {
-    /** The lowest Temp, in Kelvin, the slider and the solves reach. */
-    readonly TEMPERATURE_MIN: number;
-    /** The highest Temp, in Kelvin. */
-    readonly TEMPERATURE_MAX: number;
-    /** Tint runs from -TINT_RANGE (green) to +TINT_RANGE (magenta). */
-    readonly TINT_RANGE: number;
-    readonly blackbodyLinear: typeof blackbodyLinear;
-    /** The red, green and blue gains for Temp `kelvin` on a photo shot at
-     *  `asShotKelvin`, without Tint: unity where the two agree. */
-    readonly gain: typeof whiteBalanceGain;
-    /** The gains the stage multiplies a pixel by for Temp, Tint and the
-     *  photo's process version (from 2, a neutral keeps its luminance). */
-    readonly gains: typeof whiteBalanceGains;
-    /** The green gain Tint `tint` gives. */
-    readonly tintGain: typeof tintGain;
-    /** The Tint that gives green gain `gain`. */
-    readonly tintForGreenGain: typeof tintForGreenGain;
-    /** The Temp whose gains give `Math.log(gainR / gainB)`, measured against
-     *  `asShotKelvin` (6500 K by default). */
-    readonly kelvinForGainRatio: typeof kelvinForGainRatio;
-    /** The as-shot Temp a camera's red, green and blue multipliers imply, to
-     *  the slider's 10 K, or undefined for a channel that isn't positive. */
-    readonly kelvinFromGains: typeof kelvinFromWhiteBalanceGains;
-}
-
-/** One of core's develop values as its panel shows it (api.develop.controls).
- *  Needs Safelight 3.2.9. */
-export interface DevelopControlInfo {
-    /** The stored key, dotted into a structured value: "exposure",
-     *  "vignette.amount", "hsl.saturation.blue". */
-    key: string;
-    /** As the panel labels it. */
-    label: string;
-    /** The panel section: "Basic", "Vignette", "Shadows". */
-    group: string;
-    /** The official extension whose panel shows it, such as "safelight.basic";
-     *  "core" for one Safelight holds itself. */
-    toolId: string;
-    /** A number with a range, an on/off switch, one of `choices`, or an id. */
-    kind: "number" | "switch" | "choice" | "id";
-    min?: number;
-    max?: number;
-    /** The slider's step. */
-    step?: number;
-    /** The places the panel prints. */
-    decimals?: number;
-    unit?: ControlUnit;
-    choices?: readonly {
-        value: string;
-        label: string;
-    }[];
-    /** "asShot" for Temp, whose default is the photo's as-shot temperature. */
-    defaultFrom?: "asShot";
-    /** What a fresh edit holds; Temp's is the open photo's as-shot. */
-    default: number | boolean | string | undefined;
-}
-
-/** The photo's geometry (api.develop.geometry): the crop, and the matrices
- *  between the transformed image and the source, each 3×3 row-major on image
- *  coordinates (0 to 1, from the top-left). Needs Safelight 3.2.9. */
-export interface PhotoGeometry {
-    /** The region of the transformed image the frame shows. */
-    region: CropRect;
-    /** The transformed image to the source: where a point of the frame reads. */
-    inverse: number[];
-    /** The source to the transformed image. */
-    forward: number[];
-}
-
-/** How a non-RAW photo's 8-bit codes become linear Rec.709
- *  (api.develop.registerInputProfiles). Nothing is clamped, so a colour
- *  outside sRGB arrives as negative channels, as it does from a RAW. */
-export interface InputTransform {
-    /** Encoded [0, 1] to linear, one table a channel (red, green, blue), each
-     *  2 to 65536 finite samples at even steps, all three the same length. A
-     *  code between two samples is interpolated linearly. */
-    trc: [Float32Array, Float32Array, Float32Array];
-    /** Profile-linear RGB to linear Rec.709 (D65), row-major: 9 finite numbers. */
-    toRec709: number[];
-}
-
-/** The photo an InputProfileResolver is asked about. */
-export interface InputProfilePhoto {
-    id: string;
-    filename: string;
-    /** The token api.catalog.setInputProfile stored for it, if any. */
-    inputProfile?: string;
-}
-
-/** The one extension that turns non-RAW photos into linear Rec.709
- *  (api.develop.registerInputProfiles). */
-export interface InputProfileResolver {
-    /** The transform for `photo`, whose original is `file`; null leaves the
-     *  photo to the browser's own decode (sRGB, as without a resolver). A
-     *  throw, an answer later than 3 s or an invalid transform counts as null. */
-    resolve(photo: InputProfilePhoto, file: Blob): Promise<InputTransform | null>;
 }
 
 // src/modules/develop/panel-bypass.ts
@@ -9390,8 +9622,9 @@ declare function brushTipThumbnail(tip: BrushTipContribution, edge?: number): st
 // src/modules/develop/OverlayHandles.ts
 
 /** The events a handle's grab passes on. With `onPointerDown` it takes the
- *  pointer; without it the handle is only a mark. Needs Safelight 3.2.9. */
-export type OverlayHandleEvents = Pick<DOMAttributes<SVGElement>, "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel" | "onLostPointerCapture" | "onPointerEnter" | "onPointerLeave" | "onClick" | "onDoubleClick" | "onContextMenu">;
+ *  pointer; without it the handle is only a mark. Needs Safelight 3.2.9;
+ *  `onKeyDown`, `onFocus` and `onBlur` need 3.2.10 and a `label`. */
+export type OverlayHandleEvents = Pick<DOMAttributes<SVGElement>, "onKeyDown" | "onFocus" | "onBlur" | "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel" | "onLostPointerCapture" | "onPointerEnter" | "onPointerLeave" | "onClick" | "onDoubleClick" | "onContextMenu">;
 
 /** What HandleDot, HandleLine and HandleRing share. Needs Safelight 3.2.9. */
 export interface OverlayHandleProps extends OverlayHandleEvents {
@@ -9399,22 +9632,46 @@ export interface OverlayHandleProps extends OverlayHandleEvents {
      *  stays lit when the pointer runs ahead of it. The handle also lights
      *  itself under the pointer. */
     hot?: boolean;
-    /** The one the tool's settings show, drawn full white. */
+    /** The one the tool's settings show, drawn at full strength. */
     selected?: boolean;
     /** A cursor token (api.cursors.labels) or a CSS cursor, over the grab;
      *  a cursor theme's restyling of a token reaches it. */
     cursor?: string;
     /** Tooltip over the grab. */
     title?: string;
+    /** The handle's name for the keyboard and screen readers, such as "Light 2":
+     *  with it the grab takes the focus, by Tab or `focus()` in your
+     *  `onPointerDown`, so `onKeyDown` reaches it. Needs Safelight 3.2.10. */
+    label?: string;
+    /** How a labelled grab is read out: a "button" by default, or a "slider"
+     *  for a handle that sets a value, its arrow keys reaching `onKeyDown`.
+     *  Needs Safelight 3.2.10. */
+    role?: "button" | "slider";
+    /** A slider's value as it is read out, such as "40 %, 60 %". Needs
+     *  Safelight 3.2.10. */
+    valueText?: string;
 }
 
 export interface HandleDotProps extends OverlayHandleProps {
     at: OverlayPoint;
+    /** A colour the dot shows, such as a light's: it fills the dot, ringed in
+     *  the mark. Needs Safelight 3.2.10. */
+    swatch?: string;
+    /** In place of the dot, on a halo disc: "remove", a cross, for a handle
+     *  whose click takes something away; "split", a two-headed arrow, for the
+     *  knob of a divider dragged sideways. Needs Safelight 3.2.10. */
+    glyph?: "remove" | "split";
 }
 
 export interface HandleLineProps extends OverlayHandleProps {
     from: OverlayPoint;
     to: OverlayPoint;
+    /** Drawn dashed, for a guide rather than something to drag. Needs
+     *  Safelight 3.2.10. */
+    dashed?: boolean;
+    /** How far either side of the line a press takes it, in px: HANDLE_GRAB
+     *  (10) by default. Needs Safelight 3.2.10. */
+    grab?: number;
 }
 
 export interface HandleRingProps extends OverlayHandleProps {
@@ -9422,16 +9679,48 @@ export interface HandleRingProps extends OverlayHandleProps {
     at: OverlayPoint;
     /** In px. */
     radius: number;
+    /** Drawn dashed, for a reach shown rather than dragged. Needs Safelight
+     *  3.2.10. */
+    dashed?: boolean;
+}
+
+/** Needs Safelight 3.2.10. */
+export interface HandleShapeProps extends OverlayHandleProps {
+    /** The outline's corners in order; fewer than two draw nothing. */
+    points: readonly OverlayPoint[];
+    /** Joined back to the first point, as a box or a triangle is. */
+    closed?: boolean;
+    /** Filled with the mark, dimmed as a dot is until lit, such as a small
+     *  marker; otherwise only outlined, as a line is. */
+    filled?: boolean;
+    /** Drawn dashed, for a guide rather than something to drag. */
+    dashed?: boolean;
+}
+
+/** Needs Safelight 3.2.10. */
+export interface HandleLabelProps {
+    /** Where the text sits: its baseline, at its middle unless `anchor` says. */
+    at: OverlayPoint;
+    text: string;
+    anchor?: "start" | "middle" | "end";
 }
 
 /** A point to drag, such as a control point or a line's end. */
-declare function HandleDot({ at, ...props }: HandleDotProps): import("react").JSX.Element;
+declare function HandleDot({ at, swatch, glyph, ...props }: HandleDotProps): import("react").JSX.Element;
 
 /** A line to drag, such as a graduated filter's, or one drawn as a guide. */
-declare function HandleLine({ from, to, ...props }: HandleLineProps): import("react").JSX.Element;
+declare function HandleLine({ from, to, dashed, grab: reach, ...props }: HandleLineProps): import("react").JSX.Element;
 
 /** A ring around a point to drag, such as how far a control point reaches. */
-declare function HandleRing({ at, radius, ...props }: HandleRingProps): import("react").JSX.Element;
+declare function HandleRing({ at, radius, dashed, ...props }: HandleRingProps): import("react").JSX.Element;
+
+/** An outline through points, such as a box drawn on the photo or a small
+ *  marker beside a handle. */
+declare function HandleShape({ points, closed, filled, dashed, ...props }: HandleShapeProps): import("react").JSX.Element | null;
+
+/** A few words on the photo, such as what a press there will do, in the
+ *  handles' colours; a mark only, taking no pointer. */
+declare function HandleLabel({ at, text, anchor }: HandleLabelProps): import("react").JSX.Element;
 
 // src/ui/wheel-steps.ts
 
