@@ -60,9 +60,9 @@ const TIPS = {
 const ROW_BUTTON = { flex: "1 1 0px", minWidth: "max-content", whiteSpace: "nowrap" } as const;
 
 const PICKER_TIPS: Record<Exclude<PickerMode, null>, string> = {
-  show: "Show a colour from the image on the graph. Click a point or drag an area; Esc ends.",
+  show: "Show a colour from the image on the graph. Click a point or drag an area; Esc cancels.",
   create:
-    "Create the curve from an area of the image. Drag for a flat curve, Alt+drag to raise it, Shift+drag to lower it; Esc ends.",
+    "Create the curve from an area of the image. Drag for a flat curve, Alt+drag to raise it, Shift+drag to lower it; Esc cancels.",
 };
 
 /** Core's value field lets a typed number pass the track's range. */
@@ -70,8 +70,8 @@ const clampStrength = (v: number): number => Math.min(STRENGTH_LIMIT, Math.max(-
 
 export function ColourZonesPanel() {
   const { useEffect } = React;
-  const { Slider, PickerIcon } = api.components;
-  const { Button, Field, LoadingDots, Row, SegmentedControl, Select, Stack, Toggle, useDelayedFlag } = api.ui;
+  const { Slider } = api.components;
+  const { Button, PickerButton, Field, LoadingDots, Row, SegmentedControl, Select, Stack, Toggle, useDelayedFlag } = api.ui;
   const scope = api.develop.useParamScope();
   const channel = store()((s) => s.channel);
   const editByArea = store()((s) => s.editByArea);
@@ -95,21 +95,7 @@ export function ColourZonesPanel() {
     </Field>
   );
 
-  const pickerButton = (mode: Exclude<PickerMode, null>, label: string) => (
-    <Button
-      size="sm"
-      style={ROW_BUTTON}
-      active={picker === mode}
-      title={PICKER_TIPS[mode]}
-      aria-pressed={picker === mode}
-      onClick={() => store().getState().setPicker(picker === mode ? null : mode)}
-    >
-      <Row gap={4} align="center" justify="center">
-        <PickerIcon size={12} />
-        {picker === mode && waiting ? <LoadingDots label={label} /> : label}
-      </Row>
-    </Button>
-  );
+  const togglePicker = (mode: Exclude<PickerMode, null>) => store().getState().setPicker(picker === mode ? null : mode);
 
   // A mask's copy sits in the mask card, which insets its body already.
   return (
@@ -134,8 +120,23 @@ export function ColourZonesPanel() {
       />
       {inMask ? null : (
         <Row gap={6} wrap>
-          {pickerButton("show", "Show colour")}
-          {pickerButton("create", "Create curve")}
+          <PickerButton
+            style={ROW_BUTTON}
+            active={picker === "show"}
+            busy={picker === "show" && waiting}
+            title={PICKER_TIPS.show}
+            onClick={() => togglePicker("show")}
+          />
+          <Button
+            size="sm"
+            style={ROW_BUTTON}
+            active={picker === "create"}
+            title={PICKER_TIPS.create}
+            aria-pressed={picker === "create"}
+            onClick={() => togglePicker("create")}
+          >
+            {picker === "create" && waiting ? <LoadingDots label="Create curve" /> : "Create curve"}
+          </Button>
         </Row>
       )}
       <ZonesGraph />

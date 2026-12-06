@@ -22,6 +22,7 @@ import * as React from "react";
 import { create } from "zustand";
 import type {
   ButtonProps,
+  PickerButtonProps,
   CanvasTool,
   DevelopParams,
   FieldProps,
@@ -61,7 +62,7 @@ type FakeMembers = Pick<
   components: Pick<SafelightAPI["components"], "Slider" | "PickerIcon" | "NodeCurveEditor">;
   cursors: Pick<SafelightAPI["cursors"], "resolve">;
   develop: Pick<SafelightAPI["develop"], "useParamScope" | "useDevelopOverlay" | "captureFloatFrame" | "setCanvasTool" | "useCanvasToolHeld" | "framePoint">;
-  ui: Pick<SafelightAPI["ui"], "Button" | "Field" | "LoadingDots" | "Row" | "SegmentedControl" | "Select" | "Stack" | "Toggle" | "tokens" | "useDelayedFlag" | "useResolvedTokens">;
+  ui: Pick<SafelightAPI["ui"], "Button" | "PickerButton" | "Field" | "LoadingDots" | "Row" | "SegmentedControl" | "Select" | "Stack" | "Toggle" | "tokens" | "useDelayedFlag" | "useResolvedTokens">;
   stores: Pick<SafelightAPI["stores"], "create" | "useDevelopStore">;
 };
 
@@ -76,6 +77,8 @@ export interface PaintLog {
 export const MUTED_INK = "#9c9c9c";
 /** The theme's primary text colour, as the fake resolves it. */
 export const PRIMARY_INK = "#e6e6e6";
+/** The theme's darkest surface, as the fake resolves it. */
+export const SURFACE_INK = "#1a1a1a";
 
 export interface FloatCapture {
   params: DevelopParams;
@@ -243,7 +246,7 @@ export function fakeApi(initial: Record<string, unknown> = {}): Rig {
         return floatFrame;
       },
     },
-    ui: { ...ui, useResolvedTokens: () => ({ textMuted: MUTED_INK, textPrimary: PRIMARY_INK }) as ResolvedTokens } as unknown as FakeMembers["ui"],
+    ui: { ...ui, useResolvedTokens: () => ({ textMuted: MUTED_INK, textPrimary: PRIMARY_INK, surface0: SURFACE_INK }) as ResolvedTokens } as unknown as FakeMembers["ui"],
     stores: { create, useDevelopStore: developStore as unknown as SafelightAPI["stores"]["useDevelopStore"] },
   };
 
@@ -290,6 +293,8 @@ const e = React.createElement;
 const ui = {
   Button: ({ active, size: _size, variant: _variant, full: _full, ...rest }: ButtonProps) =>
     e("button", { ...rest, "data-active": active ? "true" : "false" }),
+  PickerButton: ({ active, size: _size, busy, ...rest }: PickerButtonProps) =>
+    e("button", { ...rest, "data-active": active ? "true" : "false" }, busy ? e("span", { "data-loading": "" }, "Picker…") : "Picker"),
   Field: (props: FieldProps) => e("label", { title: props.title }, props.label, props.children),
   LoadingDots: (props: LoadingDotsProps) => e("span", { "data-loading": "" }, `${props.label ?? ""}…`),
   Row: (props: RowProps) => e("div", { "data-wrap": props.wrap ? "" : undefined, style: props.style }, props.children),

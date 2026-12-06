@@ -27,8 +27,8 @@ So the centre line leaves a pixel as it is.
   setting*. Each sets every control.
 - **Lightness / Chroma / Hue**: the tabs pick the curve you edit. The graph
   shows all three, the edited one bright.
-- **Show colour** and **Create curve**: the pickers. Click a point on the
-  photo or drag an area. *Show colour* marks the picked colour on the graph
+- **Picker** and **Create curve**: the pickers. Click a point on the
+  photo or drag an area. *Picker* marks the picked colour on the graph
   (its mean as a line, its range as a band) and colours the graph from it.
   *Create curve* also rebuilds the edited curve around it: flat by default,
   raised with **Alt**, lowered with **Shift**; it starts that curve over,

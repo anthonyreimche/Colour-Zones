@@ -817,7 +817,7 @@ function ht() {
 		for (let i = 0; i < 36; i++) for (let o = 0; o < 64; o++) e.fillStyle = n[i * 64 + o], e.fillRect(t.left + o * r, t.top + i * a, r + .5, a + .5);
 		if (e.save(), e.fillStyle = i.textPrimary, e.strokeStyle = i.textPrimary, w) {
 			let n = Me(s.selectBy, w);
-			e.globalAlpha = ct, e.fillRect(t.x(n.min), t.top, Math.max(0, n.max - n.min) * t.width, t.height), e.globalAlpha = lt, e.fillRect(t.x(n.mean) - 1, t.top, 2, t.height);
+			e.globalAlpha = ct, e.fillRect(t.x(n.min), t.top, Math.max(0, n.max - n.min) * t.width, t.height), e.globalAlpha = lt, e.fillStyle = i.surface0, e.fillRect(t.x(n.mean) - 2, t.top, 4, t.height), e.fillStyle = i.textPrimary, e.fillRect(t.x(n.mean) - 1, t.top, 2, t.height);
 		}
 		e.lineWidth = 1.5, e.globalAlpha = st;
 		for (let n of m) n !== c && mt(e, t, D(E, n));
@@ -1082,11 +1082,11 @@ var St = [
 	minWidth: "max-content",
 	whiteSpace: "nowrap"
 }, Dt = {
-	show: "Show a colour from the image on the graph. Click a point or drag an area; Esc ends.",
-	create: "Create the curve from an area of the image. Drag for a flat curve, Alt+drag to raise it, Shift+drag to lower it; Esc ends."
+	show: "Show a colour from the image on the graph. Click a point or drag an area; Esc cancels.",
+	create: "Create the curve from an area of the image. Drag for a flat curve, Alt+drag to raise it, Shift+drag to lower it; Esc cancels."
 }, Ot = (e) => Math.min(200, Math.max(-200, e));
 function kt() {
-	let { useEffect: e } = U, { Slider: t, PickerIcon: n } = W.components, { Button: r, Field: i, LoadingDots: a, Row: o, SegmentedControl: s, Select: c, Stack: l, Toggle: u, useDelayedFlag: d } = W.ui, f = W.develop.useParamScope(), p = G()((e) => e.channel), m = G()((e) => e.editByArea), h = G()((e) => e.picker), g = d(G()((e) => e.awaitingSample)), _ = f.maskId !== null, y = H(f.getParams()), b = () => H(f.getParams()), S = (e) => f.setParams(V(e)), C = (e) => f.commit(`Colour Zones ${e}`);
+	let { useEffect: e } = U, { Slider: t } = W.components, { Button: n, PickerButton: r, Field: i, LoadingDots: a, Row: o, SegmentedControl: s, Select: c, Stack: l, Toggle: u, useDelayedFlag: d } = W.ui, f = W.develop.useParamScope(), p = G()((e) => e.channel), m = G()((e) => e.editByArea), h = G()((e) => e.picker), g = d(G()((e) => e.awaitingSample)), _ = f.maskId !== null, y = H(f.getParams()), b = () => H(f.getParams()), S = (e) => f.setParams(V(e)), C = (e) => f.commit(`Colour Zones ${e}`);
 	e(() => {
 		if (!_) return () => G().getState().setPicker(null);
 	}, [_]);
@@ -1098,18 +1098,7 @@ function kt() {
 		value: String(n),
 		options: r,
 		onChange: (e) => a(Number(e))
-	})), T = (e, t) => /* @__PURE__ */ U.createElement(r, {
-		size: "sm",
-		style: Et,
-		active: h === e,
-		title: Dt[e],
-		"aria-pressed": h === e,
-		onClick: () => G().getState().setPicker(h === e ? null : e)
-	}, /* @__PURE__ */ U.createElement(o, {
-		gap: 4,
-		align: "center",
-		justify: "center"
-	}, /* @__PURE__ */ U.createElement(n, { size: 12 }), h === e && g ? /* @__PURE__ */ U.createElement(a, { label: t }) : t));
+	})), T = (e) => G().getState().setPicker(h === e ? null : e);
 	return /* @__PURE__ */ U.createElement(l, {
 		gap: 6,
 		style: _ ? void 0 : { padding: 12 }
@@ -1133,7 +1122,20 @@ function kt() {
 	}), _ ? null : /* @__PURE__ */ U.createElement(o, {
 		gap: 6,
 		wrap: !0
-	}, T("show", "Show colour"), T("create", "Create curve")), /* @__PURE__ */ U.createElement(ht, null), /* @__PURE__ */ U.createElement(u, {
+	}, /* @__PURE__ */ U.createElement(r, {
+		style: Et,
+		active: h === "show",
+		busy: h === "show" && g,
+		title: Dt.show,
+		onClick: () => T("show")
+	}), /* @__PURE__ */ U.createElement(n, {
+		size: "sm",
+		style: Et,
+		active: h === "create",
+		title: Dt.create,
+		"aria-pressed": h === "create",
+		onClick: () => T("create")
+	}, h === "create" && g ? /* @__PURE__ */ U.createElement(a, { label: "Create curve" }) : "Create curve")), /* @__PURE__ */ U.createElement(ht, null), /* @__PURE__ */ U.createElement(u, {
 		label: "Edit by area",
 		title: Z.editByArea,
 		checked: m,

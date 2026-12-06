@@ -1,7 +1,7 @@
 {
   "name": "safelight-colour-zones",
   "private": true,
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Colour Zones extension for Safelight: lightness, chroma and hue curves over the pixel's lightness, chroma or hue.",
   "type": "module",
   "scripts": {

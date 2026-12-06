@@ -28,7 +28,7 @@ import { bagPatch, qualified, readParams } from "../src/params";
 import { PRESETS } from "../src/presets";
 import { React } from "../src/rt";
 import { store } from "../src/store";
-import { MUTED_INK, PRIMARY_INK, fakeApi } from "./support/fake-api";
+import { MUTED_INK, PRIMARY_INK, SURFACE_INK, fakeApi } from "./support/fake-api";
 
 const lightnessCurve: Curve = {
   interpolation: INTERPOLATIONS.centripetal,
@@ -156,9 +156,14 @@ describe("controls", () => {
     expect((masked.view.container.firstElementChild as HTMLElement).style.padding).toBe("");
   });
 
+  it("draws Create curve as a plain button, without the picker's eyedropper", () => {
+    setup();
+    expect(screen.getByRole("button", { name: "Create curve" }).querySelector("svg")).toBeNull();
+  });
+
   it("keeps each picker button's label on one line, wrapping the row instead", () => {
     setup();
-    for (const name of [/Show colour/, /Create curve/]) {
+    for (const name of [/Picker/, /Create curve/]) {
       const button = screen.getByRole("button", { name });
       expect(button.style.whiteSpace).toBe("nowrap");
       expect(button.parentElement?.hasAttribute("data-wrap")).toBe(true);
@@ -172,6 +177,13 @@ describe("controls", () => {
     }
     expect(rig.sliders(view.container).find((s) => s.label === "Mix")?.title).toMatch(/\w/);
     expect(screen.getByLabelText("Edit by area").closest("label")?.title).toMatch(/\w/);
+  });
+
+  it("labels the colour-showing tool Picker in core's button, its tooltip saying what the pick shows", () => {
+    setup();
+    const picker = screen.getByRole("button", { name: "Picker" });
+    expect(picker.title).toBe("Show a colour from the image on the graph. Click a point or drag an area; Esc cancels.");
+    expect(screen.queryByRole("button", { name: /Show colour/ })).toBeNull();
   });
 
   it("names everything that starts a curve's interpolation over, and writes negatives with the minus sign", () => {
@@ -201,10 +213,10 @@ describe("controls", () => {
       store().getState().setPicker("show");
       store().getState().setAwaitingSample(true);
     });
-    expect(screen.getByRole("button", { name: /Show colour/ }).querySelector("[data-loading]")).not.toBeNull();
+    expect(screen.getByRole("button", { name: /Picker/ }).querySelector("[data-loading]")).not.toBeNull();
     expect(screen.getByRole("button", { name: /Create curve/ }).querySelector("[data-loading]")).toBeNull();
     act(() => store().getState().setAwaitingSample(false));
-    expect(screen.getByRole("button", { name: /Show colour/ }).querySelector("[data-loading]")).toBeNull();
+    expect(screen.getByRole("button", { name: /Picker/ }).querySelector("[data-loading]")).toBeNull();
   });
 
   it("applies a preset as one step", () => {
@@ -218,16 +230,16 @@ describe("controls", () => {
 
   it("offers the pickers on the photo's panel, not a mask's", () => {
     setup();
-    expect(screen.getByRole("button", { name: /Show colour/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Picker/ })).toBeTruthy();
     cleanup();
     setup(undefined, CHANNELS.chroma, "mask-1");
-    expect(screen.queryByRole("button", { name: /Show colour/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Picker/ })).toBeNull();
   });
 
   it("toggles a picker from its button, one at a time", () => {
     setup();
     act(() => {
-      fireEvent.click(screen.getByRole("button", { name: /Show colour/ }));
+      fireEvent.click(screen.getByRole("button", { name: /Picker/ }));
     });
     expect(store().getState().picker).toBe("show");
     act(() => {
@@ -328,6 +340,17 @@ describe("graph", () => {
     expect(rig.painted().calls.filter((c) => c === "stroke")).toHaveLength(2);
   });
 
+  it("outlines the picked colour's line in the theme's darkest surface so it shows over pale cells", () => {
+    const { rig } = setup();
+    act(() => {
+      store().getState().setPicker("show");
+      store().getState().setPicked({ mean: [50, 20, 0.3], min: [30, 10, 0.2], max: [70, 40, 0.4] }, null);
+    });
+    const fills = rig.painted().sets.filter(([k]) => k === "fillStyle").map(([, v]) => v);
+    expect(fills).toContain(SURFACE_INK);
+    expect(fills.lastIndexOf(PRIMARY_INK)).toBeGreaterThan(fills.lastIndexOf(SURFACE_INK));
+  });
+
   it("draws its marks over the colour cells in the theme's ink, never a fixed colour", () => {
     const { rig, view } = setup();
     act(() => {
@@ -345,7 +368,7 @@ describe("graph", () => {
     const cells = new Set<unknown>(backgroundCells(CHANNELS.lightness, CHANNELS.chroma, picked.mean));
     const marks = rig.painted().sets.filter(([k, v]) => (k === "strokeStyle" || k === "fillStyle") && !cells.has(v));
     expect(marks.length).toBeGreaterThan(4);
-    expect(marks.filter(([, v]) => v !== PRIMARY_INK && v !== MUTED_INK)).toEqual([]);
+    expect(marks.filter(([, v]) => v !== PRIMARY_INK && v !== MUTED_INK && v !== SURFACE_INK)).toEqual([]);
   });
 });
 

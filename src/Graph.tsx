@@ -144,6 +144,9 @@ export function ZonesGraph() {
       ctx.globalAlpha = PICKED_BAND_ALPHA;
       ctx.fillRect(plot.x(span.min), plot.top, Math.max(0, span.max - span.min) * plot.width, plot.height);
       ctx.globalAlpha = PICKED_LINE_ALPHA;
+      ctx.fillStyle = ink.surface0;
+      ctx.fillRect(plot.x(span.mean) - 2, plot.top, 4, plot.height);
+      ctx.fillStyle = ink.textPrimary;
       ctx.fillRect(plot.x(span.mean) - 1, plot.top, 2, plot.height);
     }
     ctx.lineWidth = 1.5;
