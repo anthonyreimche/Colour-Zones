@@ -14,7 +14,6 @@ import {
   curveAt,
   processLab,
   withCurve,
-  type Curve,
   type Params,
   type Vec3,
 } from "../src/model";
@@ -36,7 +35,7 @@ const edited: Params = {
 describe("bagPatch", () => {
   it("writes every key under the stage id", () => {
     const patch = bagPatch(DEFAULT_PARAMS);
-    expect(Object.keys(patch).sort()).toEqual(PARAM_KEYS.map(qualified).sort());
+    expect(Object.keys(patch).sort()).toEqual(PARAM_KEYS.filter((k) => k !== "active").map(qualified).sort());
     expect(PARAM_KEYS.map(qualified).every((k) => k.startsWith(`${STAGE_ID}.`))).toBe(true);
   });
 
@@ -64,12 +63,8 @@ describe("bagPatch", () => {
     expect([flat[8], flat[9], flat[10]]).toEqual([1, 0.6, 0.6]);
   });
 
-  it("marks the stage active once any node of any curve leaves the centre line", () => {
-    expect(bagPatch(DEFAULT_PARAMS)[qualified("active")]).toBe(0);
-    for (const ch of CHANNEL_LIST) {
-      const curve: Curve = { interpolation: INTERPOLATIONS.centripetal, nodes: [{ x: 0.3, y: 0.52 }] };
-      expect(bagPatch(withCurve(DEFAULT_PARAMS, ch, curve))[qualified("active")]).toBe(1);
-    }
+  it("leaves the active flag out of the bag: the stage works it out", () => {
+    expect(qualified("active") in bagPatch(DEFAULT_PARAMS)).toBe(false);
   });
 
   // The shader only evaluates the knots, in node order. Read the shader's way,

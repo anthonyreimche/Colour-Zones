@@ -99,6 +99,8 @@ export interface Rig {
   params(): Readonly<Record<string, unknown>>;
   /** The labels of the undo steps the extension made, in order. */
   commits: string[];
+  /** The detail each commit gave, in order, "" for none. */
+  details: string[];
   /** The latest props of each slider drawn in `root`, in document order. */
   sliders(root: ParentNode): SliderProps[];
   /** The stage ids and slot ids unregistered, in order. */
@@ -129,6 +131,8 @@ export interface Rig {
   plot: NodeCurvePlot;
   /** What the editor's last paint drew. */
   painted(): PaintLog;
+  /** Colour in controls, as the editor hands it to the painters; on by default. */
+  setDecorativeColour(on: boolean): void;
 }
 
 export function fakeApi(initial: Record<string, unknown> = {}): Rig {
@@ -136,6 +140,7 @@ export function fakeApi(initial: Record<string, unknown> = {}): Rig {
   const stages: ProcessingStageContribution[] = [];
   const slots: SlotContribution[] = [];
   const commits: string[] = [];
+  const details: string[] = [];
   const defaults = new Map<string, unknown>();
   const photo = create<{ params: Record<string, unknown>; histogram: object }>()(() => ({ params: { ...initial }, histogram: {} }));
   const sliderProps = new Map<number, SliderProps>();
@@ -163,7 +168,7 @@ export function fakeApi(initial: Record<string, unknown> = {}): Rig {
       getParam: (key) => (key in params ? params[key] : defaults.get(key)),
       getParams: () => photo.getState().params,
       setParams: setBag,
-      commit: (label) => void commits.push(label),
+      commit: (label, options) => void (commits.push(label), details.push(options?.detail ?? "")),
     };
   }
 
@@ -178,6 +183,7 @@ export function fakeApi(initial: Record<string, unknown> = {}): Rig {
     height: plotHeight,
     x: (v) => 8 + v * plotWidth,
     y: (v) => 8 + (1 - v) * plotHeight,
+    decorativeColour: true,
   };
 
   function NodeCurveEditor<N extends CurvePoint = CurvePoint>(props: NodeCurveEditorProps<N>) {
@@ -206,7 +212,7 @@ export function fakeApi(initial: Record<string, unknown> = {}): Rig {
     paramBag: photo.getState().params,
     histogram: photo.getState().histogram,
     setDynParams: setBag,
-    commitEdit: async (label: string) => void commits.push(label),
+    commitEdit: async (label: string, options?: { detail?: string }) => void (commits.push(label), details.push(options?.detail ?? "")),
   });
   type DevelopView = ReturnType<typeof developState>;
   const developStore = {
@@ -263,6 +269,7 @@ export function fakeApi(initial: Record<string, unknown> = {}): Rig {
     slots,
     params: () => photo.getState().params,
     commits,
+    details,
     unregistered,
     replace: (params) => photo.setState({ params: { ...params } }),
     setMask: (id) => void (maskId = id),
@@ -285,6 +292,7 @@ export function fakeApi(initial: Record<string, unknown> = {}): Rig {
     curveEditor: () => editorProps,
     plot,
     painted: () => paintLog,
+    setDecorativeColour: (on) => void (plot.decorativeColour = on),
     sliders: (root) =>
       [...root.querySelectorAll("[data-slider]")].map((el) => {
         const props = sliderProps.get(Number(el.getAttribute("data-slider")));

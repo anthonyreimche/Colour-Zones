@@ -81,7 +81,7 @@ export function ColourZonesPanel() {
   const p = readParams(scope.getParams());
   const live = (): Params => readParams(scope.getParams());
   const apply = (next: Params) => scope.setParams(bagPatch(next));
-  const commit = (what: string) => scope.commit(`Colour Zones ${what}`);
+  const commit = (what: string, detail?: string) => scope.commit(`Colour Zones ${what}`, { detail });
 
   // A picker belongs to the dock's panel: closing it ends the picker.
   useEffect(() => {
@@ -109,7 +109,7 @@ export function ColourZonesPanel() {
           const preset = PRESETS.find((pr) => pr.id === id);
           if (!preset) return;
           apply(preset.params);
-          commit(`preset: ${preset.label}`);
+          commit("preset", preset.label);
         }}
       />
       <SegmentedControl
@@ -144,7 +144,7 @@ export function ColourZonesPanel() {
       {choice("Select by", TIPS.selectBy, p.selectBy, CHANNEL_OPTIONS, (v) => {
         if (v === live().selectBy) return;
         apply(resetParams(v as Channel));
-        commit("select by");
+        commit("select by", CHANNEL_OPTIONS[v].label);
       })}
       {choice("Process mode", TIPS.mode, p.mode, MODE_OPTIONS, (v) => {
         apply({ ...live(), mode: v as Mode });

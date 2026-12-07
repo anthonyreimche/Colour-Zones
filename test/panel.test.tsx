@@ -76,6 +76,7 @@ describe("controls", () => {
     });
     expect(params()).toEqual(DEFAULT_PARAMS);
     expect(rig.commits).toEqual(["Colour Zones select by"]);
+    expect(rig.details).toEqual(["Hue"]);
   });
 
   it("keeps the edit when Select by's current axis is picked again", () => {
@@ -226,7 +227,8 @@ describe("controls", () => {
       fireEvent.change(screen.getByLabelText("Colour Zones preset"), { target: { value: "bw-film" } });
     });
     expect(params()).toEqual(PRESETS.find((p) => p.id === "bw-film")?.params);
-    expect(rig.commits).toEqual(["Colour Zones preset: B&W: film"]);
+    expect(rig.commits).toEqual(["Colour Zones preset"]);
+    expect(rig.details).toEqual(["B&W: film"]);
   });
 
   it("offers the pickers on the photo's panel, not a mask's", () => {
@@ -295,6 +297,7 @@ describe("graph", () => {
       editor().onCommit("flatten");
     });
     expect(rig.commits).toEqual(["Colour Zones move node", "Colour Zones add node", "Colour Zones remove node", "Colour Zones reset node"]);
+    expect(rig.details).toEqual(Array(4).fill("Chroma curve"));
   });
 
   it("resets the edited curve and its interpolation, leaving the rest", () => {
@@ -339,6 +342,20 @@ describe("graph", () => {
     expect(fills).toEqual(expect.arrayContaining([...backgroundCells(CHANNELS.lightness, CHANNELS.chroma)]));
     expect(strokes).toContain(PRIMARY_INK);
     expect(rig.painted().sets).toContainEqual(["globalAlpha", 0.35]);
+    expect(rig.painted().calls.filter((c) => c === "stroke")).toHaveLength(2);
+  });
+
+  it("leaves the colour cells out while Colour in controls is off, keeping the curves and marks", () => {
+    const { rig } = setup();
+    rig.setDecorativeColour(false);
+    act(() => {
+      store().getState().setPicker("show");
+      store().getState().setPicked({ mean: [50, 20, 0.3], min: [30, 10, 0.2], max: [70, 40, 0.4] }, null);
+    });
+    const cells = new Set<unknown>(backgroundCells(CHANNELS.lightness, CHANNELS.chroma, [50, 20, 0.3]));
+    const fills = rig.painted().sets.filter(([k]) => k === "fillStyle").map(([, v]) => v);
+    expect(fills.some((v) => cells.has(v))).toBe(false);
+    expect(fills).toContain(PRIMARY_INK);
     expect(rig.painted().calls.filter((c) => c === "stroke")).toHaveLength(2);
   });
 

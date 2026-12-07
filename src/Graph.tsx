@@ -117,7 +117,7 @@ export function ZonesGraph() {
   const live = () => readParams(scope.getParams());
   const write = (next: readonly CurveNode[], cur: Params = live()) =>
     scope.setParams(bagPatch(withCurve(cur, channel, { ...cur.curves[channel], nodes: next })));
-  const commit = (what: string) => scope.commit(`Colour Zones ${what}`);
+  const commit = (what: string) => scope.commit(`Colour Zones ${what}`, { detail: `${CHANNEL_NAMES[channel]} curve` });
 
   const reset = () => {
     const cur = live();
@@ -128,13 +128,15 @@ export function ZonesGraph() {
   const area = editByArea && mouse && xMove < 0 ? mouse : null;
 
   const paintBackground = (ctx: CanvasRenderingContext2D, plot: NodeCurvePlot) => {
-    const cells = backgroundCells(p.selectBy, channel, base);
-    const cw = plot.width / CELLS_X;
-    const ch = plot.height / CELLS_Y;
-    for (let j = 0; j < CELLS_Y; j++) {
-      for (let i = 0; i < CELLS_X; i++) {
-        ctx.fillStyle = cells[j * CELLS_X + i];
-        ctx.fillRect(plot.left + i * cw, plot.top + j * ch, cw + 0.5, ch + 0.5);
+    if (plot.decorativeColour) {
+      const cells = backgroundCells(p.selectBy, channel, base);
+      const cw = plot.width / CELLS_X;
+      const ch = plot.height / CELLS_Y;
+      for (let j = 0; j < CELLS_Y; j++) {
+        for (let i = 0; i < CELLS_X; i++) {
+          ctx.fillStyle = cells[j * CELLS_X + i];
+          ctx.fillRect(plot.left + i * cw, plot.top + j * ch, cw + 0.5, ch + 0.5);
+        }
       }
     }
     ctx.save();

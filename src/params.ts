@@ -22,7 +22,6 @@ import {
   MODES,
   STRENGTH_LIMIT,
   curveKnots,
-  isIdle,
   type Channel,
   type Curve,
   type CurveNode,
@@ -71,7 +70,6 @@ export function bagPatch(p: Params): Record<string, BagValue> {
     [qualified("selectBy")]: p.selectBy,
     [qualified("mode")]: p.mode,
     [qualified("strength")]: p.strength,
-    [qualified("active")]: isIdle(p) ? 0 : 1,
     [qualified("count")]: p.curves.map((c) => Math.min(c.nodes.length, MAX_NODES)),
     [qualified("interpolation")]: p.curves.map((c) => c.interpolation),
   };

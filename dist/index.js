@@ -458,7 +458,6 @@ function V(e) {
 		[B("selectBy")]: e.selectBy,
 		[B("mode")]: e.mode,
 		[B("strength")]: e.strength,
-		[B("active")]: +!S(e),
 		[B("count")]: e.curves.map((e) => Math.min(e.nodes.length, 20)),
 		[B("interpolation")]: e.curves.map((e) => e.interpolation)
 	};
@@ -839,12 +838,14 @@ function vt() {
 	let k = () => H(a.getParams()), A = (e, t = k()) => a.setParams(V(x(t, c, {
 		...t.curves[c],
 		nodes: e
-	}))), j = (e) => a.commit(`Colour Zones ${e}`), M = () => {
+	}))), j = (e) => a.commit(`Colour Zones ${e}`, { detail: `${ct[c]} curve` }), M = () => {
 		let e = k();
 		a.setParams(V(x(e, c, _(e.selectBy)))), j("reset curve");
 	}, N = l && h && v < 0 ? h : null, te = (e, t) => {
-		let n = Ae(s.selectBy, c, T), r = t.width / 64, a = t.height / 36;
-		for (let i = 0; i < 36; i++) for (let o = 0; o < 64; o++) e.fillStyle = n[i * 64 + o], e.fillRect(t.left + o * r, t.top + i * a, r + .5, a + .5);
+		if (t.decorativeColour) {
+			let n = Ae(s.selectBy, c, T), r = t.width / 64, i = t.height / 36;
+			for (let a = 0; a < 36; a++) for (let o = 0; o < 64; o++) e.fillStyle = n[a * 64 + o], e.fillRect(t.left + o * r, t.top + a * i, r + .5, i + .5);
+		}
 		if (e.save(), e.fillStyle = i.textPrimary, e.strokeStyle = i.textPrimary, w) {
 			let n = Me(s.selectBy, w);
 			e.globalAlpha = dt, e.fillRect(t.x(n.min), t.top, Math.max(0, n.max - n.min) * t.width, t.height), e.globalAlpha = ft, e.fillStyle = i.surface0, e.fillRect(t.x(n.mean) - 2, t.top, 4, t.height), e.fillStyle = i.textPrimary, e.fillRect(t.x(n.mean) - 1, t.top, 2, t.height);
@@ -1116,7 +1117,7 @@ var Tt = [
 	create: "Create the curve from an area of the image. Drag for a flat curve, Alt+drag to raise it, Shift+drag to lower it; Esc cancels."
 }, jt = (e) => Math.min(200, Math.max(-200, e));
 function Mt() {
-	let { useEffect: e } = U, { Slider: t } = W.components, { Button: n, PickerButton: r, Field: i, LoadingDots: a, Row: o, SegmentedControl: s, Select: c, Stack: l, Toggle: u, useDelayedFlag: d } = W.ui, f = W.develop.useParamScope(), p = G()((e) => e.channel), m = G()((e) => e.editByArea), h = G()((e) => e.picker), g = d(G()((e) => e.awaitingSample)), _ = f.maskId !== null, y = H(f.getParams()), b = () => H(f.getParams()), S = (e) => f.setParams(V(e)), C = (e) => f.commit(`Colour Zones ${e}`);
+	let { useEffect: e } = U, { Slider: t } = W.components, { Button: n, PickerButton: r, Field: i, LoadingDots: a, Row: o, SegmentedControl: s, Select: c, Stack: l, Toggle: u, useDelayedFlag: d } = W.ui, f = W.develop.useParamScope(), p = G()((e) => e.channel), m = G()((e) => e.editByArea), h = G()((e) => e.picker), g = d(G()((e) => e.awaitingSample)), _ = f.maskId !== null, y = H(f.getParams()), b = () => H(f.getParams()), S = (e) => f.setParams(V(e)), C = (e, t) => f.commit(`Colour Zones ${e}`, { detail: t });
 	e(() => {
 		if (!_) return () => G().getState().setPicker(null);
 	}, [_]);
@@ -1142,7 +1143,7 @@ function Mt() {
 		})),
 		onChange: (e) => {
 			let t = Tt.find((t) => t.id === e);
-			t && (S(t.params), C(`preset: ${t.label}`));
+			t && (S(t.params), C("preset", t.label));
 		}
 	}), /* @__PURE__ */ U.createElement(s, {
 		size: "sm",
@@ -1171,7 +1172,7 @@ function Mt() {
 		checked: m,
 		onChange: (e) => G().getState().setEditByArea(e)
 	}), w("Select by", Z.selectBy, y.selectBy, Et, (e) => {
-		e !== b().selectBy && (S(v(e)), C("select by"));
+		e !== b().selectBy && (S(v(e)), C("select by", Et[e].label));
 	}), w("Process mode", Z.mode, y.mode, Dt, (e) => {
 		S({
 			...b(),
@@ -1363,16 +1364,15 @@ var Ut = `
 			max: 200,
 			step: 1
 		}
-	},
-	active: {
-		glslType: "int",
-		range: {
-			min: 0,
-			max: 1,
-			step: 1
-		}
 	}
 }, Gt = {
+	selectBy: { options: [
+		"Lightness",
+		"Chroma",
+		"Hue"
+	] },
+	mode: { options: ["Smooth", "Strong"] }
+}, Kt = {
 	selectBy: "select by",
 	mode: "process mode",
 	strength: "mix",
@@ -1383,16 +1383,23 @@ var Ut = `
 	curveC: "chroma curve",
 	curveH: "hue curve"
 };
-function Kt() {
+function qt() {
 	let e = V(b);
 	return Le.map((t) => {
-		let n = e[B(t)], r = Gt[t], i = Wt[t];
-		return i ? {
+		let n = e[B(t)], r = Kt[t], i = Wt[t];
+		return t === "active" ? {
+			key: t,
+			glslType: "int",
+			default: 1,
+			label: r,
+			derived: !0
+		} : i ? {
 			key: t,
 			glslType: i.glslType,
 			default: n,
 			label: r,
-			range: i.range
+			range: i.range,
+			display: Gt[t]
 		} : t === "count" || t === "interpolation" ? {
 			key: t,
 			glslType: "ivec3",
@@ -1407,7 +1414,10 @@ function Kt() {
 		};
 	});
 }
-function qt() {
+function Jt(e) {
+	return { active: +!S(H(Object.fromEntries(Le.map((t) => [B(t), e[t]])))) };
+}
+function Yt() {
 	return {
 		id: z,
 		name: "Colour Zones",
@@ -1415,7 +1425,8 @@ function qt() {
 		space: { encoding: "perceptual" },
 		glsl: Ut,
 		helpers: Vt,
-		uniforms: Kt(),
+		uniforms: qt(),
+		deriveUniforms: Jt,
 		presetScope: "global",
 		mask: { maskable: !0 },
 		dormantWhen: { active: 0 },
@@ -1424,14 +1435,14 @@ function qt() {
 }
 //#endregion
 //#region src/index.tsx
-var Jt = `${Fe}.panel`, Yt = `${Fe}.overlay`, Xt = null, Zt = null;
-function Qt() {
+var Xt = `${Fe}.panel`, Zt = `${Fe}.overlay`, Qt = null, $t = null;
+function en() {
 	let e = W.stores.useDevelopStore.getState();
-	e.setDynParams(He()), e.commitEdit("Colour Zones reset");
+	e.setDynParams(He()), e.commitEdit("Colour Zones reset", { detail: "All settings" });
 }
-function $t(e) {
-	Ue(e), Ze(), Xt = e, Zt = at(), e.registerProcessingStage(qt()), e.registerPanel({
-		id: Jt,
+function tn(e) {
+	Ue(e), Ze(), Qt = e, $t = at(), e.registerProcessingStage(Yt()), e.registerPanel({
+		id: Xt,
 		title: "Colour Zones",
 		component: Mt,
 		defaultDock: {
@@ -1440,30 +1451,30 @@ function $t(e) {
 			width: 268
 		},
 		modules: ["develop"],
-		onReset: Qt,
+		onReset: en,
 		mask: {
 			component: Mt,
 			owns: Le.map(B)
 		}
 	}), e.registerSlot({
-		id: Yt,
+		id: Zt,
 		slot: "develop-canvas-overlay",
 		component: ot,
 		order: 60
 	});
 }
-function en() {
-	let e = Xt;
+function nn() {
+	let e = Qt;
 	if (e) {
-		Xt = null;
+		Qt = null;
 		try {
-			G().getState().setPicker(null), Zt?.(), Zt = null, e.unregisterProcessingStage(z), e.unregisterSlot(Yt);
+			G().getState().setPicker(null), $t?.(), $t = null, e.unregisterProcessingStage(z), e.unregisterSlot(Zt);
 		} catch (e) {
 			console.warn("[colour-zones] deactivate failed:", e);
 		}
 	}
 }
 //#endregion
-export { Yt as OVERLAY_ID, Jt as PANEL_ID, $t as activate, en as deactivate };
+export { Zt as OVERLAY_ID, Xt as PANEL_ID, tn as activate, nn as deactivate };
 
 //# sourceMappingURL=index.js.map

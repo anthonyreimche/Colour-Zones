@@ -23,7 +23,7 @@ let releasePicker: (() => void) | null = null;
 function reset(): void {
   const dev = api.stores.useDevelopStore.getState();
   dev.setDynParams(resetPatch());
-  void dev.commitEdit("Colour Zones reset");
+  void dev.commitEdit("Colour Zones reset", { detail: "All settings" });
 }
 
 export function activate(host: SafelightAPI): void {

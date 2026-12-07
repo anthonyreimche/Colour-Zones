@@ -5,11 +5,19 @@
 // Direct3D 11 links.
 
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PARAMS, MAX_NODES, SRGB_TO_XYZ_D50 } from "../src/model";
+import { CHANNELS, DEFAULT_PARAMS, INTERPOLATIONS, MAX_NODES, SRGB_TO_XYZ_D50, withCurve, type Params } from "../src/model";
 import { PARAM_KEYS, STAGE_ID, bagPatch } from "../src/params";
 import { glslLiteral, zonesStage } from "../src/stage";
 
 const stage = zonesStage();
+
+/** What deriveUniforms makes of the flag from the bag the params write, handed over as core hands values (by uniform key). */
+function derivedActive(p: Params): unknown {
+  const values = Object.fromEntries(
+    Object.entries(bagPatch(p)).map(([key, value]) => [key.slice(STAGE_ID.length + 1), value]),
+  );
+  return stage.deriveUniforms?.(values).active;
+}
 
 /** The body of every for loop in `src`, from its opening brace to the match. */
 function loopBodies(src: string): string[] {
@@ -39,7 +47,7 @@ describe("zonesStage", () => {
   it("declares one uniform per param, defaulting to the defaults' bag values", () => {
     expect(stage.uniforms.map((u) => u.key)).toEqual([...PARAM_KEYS]);
     const patch = bagPatch(DEFAULT_PARAMS);
-    for (const u of stage.uniforms) expect(u.default).toEqual(patch[`${STAGE_ID}.${u.key}`]);
+    for (const u of stage.uniforms.filter((u) => !u.derived)) expect(u.default).toEqual(patch[`${STAGE_ID}.${u.key}`]);
   });
 
   it("types the uniforms as the shader reads them", () => {
@@ -67,7 +75,21 @@ describe("zonesStage", () => {
 
   it("is dormant, left out of the program, while no node has moved", () => {
     expect(stage.dormantWhen).toEqual({ active: 0 });
-    expect(bagPatch(DEFAULT_PARAMS)[`${STAGE_ID}.active`]).toBe(0);
+    expect(derivedActive(DEFAULT_PARAMS)).toBe(0);
+  });
+
+  it("works the active flag out from the curves, so it is never stored or counted as an edit", () => {
+    const active = stage.uniforms.find((u) => u.key === "active");
+    expect(active).toMatchObject({ derived: true, default: 1 });
+    expect(`${STAGE_ID}.active` in bagPatch(DEFAULT_PARAMS)).toBe(false);
+    const moved = withCurve(DEFAULT_PARAMS, CHANNELS.hue, { interpolation: INTERPOLATIONS.cubic, nodes: [{ x: 0.3, y: 0.52 }] });
+    expect(derivedActive(moved)).toBe(1);
+  });
+
+  it("shows the choices by the names the panel's selectors give them", () => {
+    const display = (key: string) => stage.uniforms.find((u) => u.key === key)?.display;
+    expect(display("selectBy")).toEqual({ options: ["Lightness", "Chroma", "Hue"] });
+    expect(display("mode")).toEqual({ options: ["Smooth", "Strong"] });
   });
 
   // Direct3D 11 (ANGLE) failed to link the per-pixel tangent solvers: local

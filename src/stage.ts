@@ -24,7 +24,7 @@
 // Every constant is formatted from the model's numbers, so the shader and
 // the CPU reference cannot drift.
 
-import type { GlslType, ProcessingStageContribution, UniformDeclaration } from "./safelight";
+import type { GlslType, ParamDisplay, ProcessingStageContribution, UniformDeclaration, UniformValue } from "./safelight";
 import {
   CHANNELS,
   D50_WHITE,
@@ -38,8 +38,9 @@ import {
   STRENGTH_LIMIT,
   TABLE_STRETCH,
   XYZ_D50_TO_SRGB,
+  isIdle,
 } from "./model";
-import { PARAM_KEYS, STAGE_ID, bagPatch, qualified, type ParamKey } from "./params";
+import { PARAM_KEYS, STAGE_ID, bagPatch, qualified, readParams, type ParamKey } from "./params";
 
 /** A GLSL float literal at full single precision, always with a decimal point
  *  (GLSL ES never promotes an integer literal to float). */
@@ -203,7 +204,12 @@ const SCALARS: Partial<Record<ParamKey, Scalar>> = {
   selectBy: { glslType: "int", range: { min: 0, max: 2, step: 1 } },
   mode: { glslType: "int", range: { min: 0, max: 1, step: 1 } },
   strength: { glslType: "float", range: { min: -STRENGTH_LIMIT, max: STRENGTH_LIMIT, step: 1 } },
-  active: { glslType: "int", range: { min: 0, max: 1, step: 1 } },
+};
+
+/** The names the panel's selectors give the stored choices. */
+const DISPLAYS: Partial<Record<ParamKey, ParamDisplay>> = {
+  selectBy: { options: ["Lightness", "Chroma", "Hue"] },
+  mode: { options: ["Smooth", "Strong"] },
 };
 
 const LABELS: Record<ParamKey, string> = {
@@ -224,10 +230,19 @@ function uniforms(): UniformDeclaration[] {
     const value = defaults[qualified(key)];
     const label = LABELS[key];
     const scalar = SCALARS[key];
-    if (scalar) return { key, glslType: scalar.glslType, default: value, label, range: scalar.range };
+    // Defaults to 1 so a failed derive draws the curves rather than dropping them.
+    if (key === "active") return { key, glslType: "int", default: 1, label, derived: true };
+    if (scalar) return { key, glslType: scalar.glslType, default: value, label, range: scalar.range, display: DISPLAYS[key] };
     if (key === "count" || key === "interpolation") return { key, glslType: "ivec3", default: value, label };
     return { key, glslType: "vec4", length: MAX_NODES, default: value, label };
   });
+}
+
+/** 0 at rest, while every node of every curve sits on the centre line; `values`
+ *  are keyed by uniform key, readParams takes the bag's. */
+function deriveUniforms(values: Readonly<Record<string, UniformValue>>): Record<string, UniformValue> {
+  const bag = Object.fromEntries(PARAM_KEYS.map((key) => [qualified(key), values[key]]));
+  return { active: isIdle(readParams(bag)) ? 0 : 1 };
 }
 
 export function zonesStage(): ProcessingStageContribution {
@@ -239,6 +254,7 @@ export function zonesStage(): ProcessingStageContribution {
     glsl: INLINE,
     helpers: HELPERS,
     uniforms: uniforms(),
+    deriveUniforms,
     presetScope: "global",
     // A mask's copy runs at the defaults until one of its nodes moves, so the
     // gate keeps an untouched mask bit-exact too.
