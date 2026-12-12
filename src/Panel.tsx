@@ -72,6 +72,7 @@ export function ColourZonesPanel() {
   const { useEffect } = React;
   const { Slider } = api.components;
   const { Button, PickerButton, Field, LoadingDots, Row, SegmentedControl, Select, Stack, Toggle, useDelayedFlag } = api.ui;
+  const t = api.i18n.useT();
   const scope = api.develop.useParamScope();
   const channel = store()((s) => s.channel);
   const editByArea = store()((s) => s.editByArea);
@@ -89,9 +90,11 @@ export function ColourZonesPanel() {
     return () => store().getState().setPicker(null);
   }, [inMask]);
 
+  const translated = (options: { value: string; label: string }[]) => options.map((o) => ({ ...o, label: t(o.label) }));
+
   const choice = (label: string, title: string, value: number, options: { value: string; label: string }[], pick: (v: number) => void) => (
-    <Field label={label} title={title}>
-      <Select ariaLabel={label} value={String(value)} options={options} onChange={(v) => pick(Number(v))} />
+    <Field label={t(label)} title={t(title)}>
+      <Select ariaLabel={t(label)} value={String(value)} options={translated(options)} onChange={(v) => pick(Number(v))} />
     </Field>
   );
 
@@ -101,10 +104,10 @@ export function ColourZonesPanel() {
   return (
     <Stack gap={6} style={inMask ? undefined : { padding: 12 }}>
       <Select
-        ariaLabel="Colour Zones preset"
+        ariaLabel={t("Colour Zones preset")}
         value=""
-        placeholder="Presets"
-        options={PRESETS.map((pr) => ({ value: pr.id, label: pr.label }))}
+        placeholder={t("Presets")}
+        options={PRESETS.map((pr) => ({ value: pr.id, label: t(pr.label) }))}
         onChange={(id) => {
           const preset = PRESETS.find((pr) => pr.id === id);
           if (!preset) return;
@@ -115,7 +118,7 @@ export function ColourZonesPanel() {
       <SegmentedControl
         size="sm"
         value={String(channel)}
-        options={CHANNEL_OPTIONS}
+        options={translated(CHANNEL_OPTIONS)}
         onChange={(v) => store().getState().setChannel(Number(v) as Channel)}
       />
       {inMask ? null : (
@@ -124,23 +127,23 @@ export function ColourZonesPanel() {
             style={ROW_BUTTON}
             active={picker === "show"}
             busy={picker === "show" && waiting}
-            title={PICKER_TIPS.show}
+            title={t(PICKER_TIPS.show)}
             onClick={() => togglePicker("show")}
           />
           <Button
             size="sm"
             style={ROW_BUTTON}
             active={picker === "create"}
-            title={PICKER_TIPS.create}
+            title={t(PICKER_TIPS.create)}
             aria-pressed={picker === "create"}
             onClick={() => togglePicker("create")}
           >
-            {picker === "create" && waiting ? <LoadingDots label="Create curve" /> : "Create curve"}
+            {picker === "create" && waiting ? <LoadingDots label={t("Create curve")} /> : t("Create curve")}
           </Button>
         </Row>
       )}
       <ZonesGraph />
-      <Toggle label="Edit by area" title={TIPS.editByArea} checked={editByArea} onChange={(on) => store().getState().setEditByArea(on)} />
+      <Toggle label={t("Edit by area")} title={t(TIPS.editByArea)} checked={editByArea} onChange={(on) => store().getState().setEditByArea(on)} />
       {choice("Select by", TIPS.selectBy, p.selectBy, CHANNEL_OPTIONS, (v) => {
         if (v === live().selectBy) return;
         apply(resetParams(v as Channel));
@@ -151,13 +154,13 @@ export function ColourZonesPanel() {
         commit("process mode");
       })}
       <Slider
-        label="Mix"
+        label={t("Mix")}
         value={Math.round(p.strength)}
         min={-STRENGTH_LIMIT}
         max={STRENGTH_LIMIT}
         step={1}
         defaultValue={0}
-        title={TIPS.mix}
+        title={t(TIPS.mix)}
         onChange={(v) => apply({ ...live(), strength: clampStrength(Math.round(v)) })}
         onCommit={() => commit("mix")}
       />

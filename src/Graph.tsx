@@ -37,6 +37,8 @@ import { store } from "./store";
 
 const CURVE_SAMPLES = 256;
 const CHANNEL_NAMES = ["Lightness", "Chroma", "Hue"];
+/** The editor's name for each channel's curve, an English key. */
+const CURVE_LABELS = ["Lightness curve", "Chroma curve", "Hue curve"];
 const ARROW_WIDTH = 7;
 const OTHER_CURVE_ALPHA = 0.35;
 const PICKED_BAND_ALPHA = 0.25;
@@ -76,6 +78,7 @@ export function ZonesGraph() {
   const { useEffect, useRef, useState } = React;
   const { NodeCurveEditor } = api.components;
   const ink = api.ui.useResolvedTokens();
+  const t = api.i18n.useT();
   const scope = api.develop.useParamScope();
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
@@ -281,7 +284,7 @@ export function ZonesGraph() {
   return (
     <div style={{ position: "relative" }}>
       <NodeCurveEditor<CurveNode>
-        label={`${CHANNEL_NAMES[channel]} curve`}
+        label={t(CURVE_LABELS[channel])}
         nodes={nodes}
         onChange={(next) => write(next)}
         onCommit={(edit) => commit(EDIT_LABELS[edit])}
@@ -301,7 +304,7 @@ export function ZonesGraph() {
         <div
           ref={layerRef}
           data-edit-by-area=""
-          title={AREA_TIP}
+          title={t(AREA_TIP)}
           style={{ position: "absolute", inset: 0, cursor: api.cursors.resolve("crosshair"), touchAction: "none" }}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}

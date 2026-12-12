@@ -60,6 +60,7 @@ type FakeMembers = Pick<
   | "unregisterProcessingStage"
   | "registerSlot"
   | "unregisterSlot"
+  | "i18n"
 > & {
   components: Pick<SafelightAPI["components"], "Slider" | "PickerIcon" | "NodeCurveEditor">;
   cursors: Pick<SafelightAPI["cursors"], "resolve">;
@@ -133,9 +134,23 @@ export interface Rig {
   painted(): PaintLog;
   /** Colour in controls, as the editor hands it to the painters; on by default. */
   setDecorativeColour(on: boolean): void;
+  /** Every key the extension asked api.i18n for, in any language. */
+  asked: Set<string>;
 }
 
-export function fakeApi(initial: Record<string, unknown> = {}): Rig {
+/** Fills `{name}` placeholders the way core does; plural forms aren't needed here. */
+const fill = (text: string, values?: Readonly<Record<string, string | number>>): string =>
+  text.replace(/\{(\w+)\}/g, (token, name: string) => (values?.[name] === undefined ? token : String(values[name])));
+
+export function fakeApi(
+  initial: Record<string, unknown> = {},
+  { language = "en", messages = {} as Record<string, string> } = {},
+): Rig {
+  const asked = new Set<string>();
+  const t = (key: string, values?: Readonly<Record<string, string | number>>): string => {
+    asked.add(key);
+    return fill(messages[key] ?? key, values);
+  };
   const panels: PanelContribution[] = [];
   const stages: ProcessingStageContribution[] = [];
   const slots: SlotContribution[] = [];
@@ -239,6 +254,13 @@ export function fakeApi(initial: Record<string, unknown> = {}): Rig {
     unregisterProcessingStage: (id) => void unregistered.push(id),
     registerSlot: (c) => void slots.push(c),
     unregisterSlot: (id) => void unregistered.push(id),
+    i18n: {
+      t,
+      useT: () => t,
+      language: () => language,
+      useLanguage: () => language,
+      onChange: () => () => {},
+    },
     components: { Slider, NodeCurveEditor, PickerIcon: () => React.createElement("i", { "data-icon": "picker" }) },
     cursors: { resolve: (token) => token },
     develop: {
@@ -293,6 +315,7 @@ export function fakeApi(initial: Record<string, unknown> = {}): Rig {
     plot,
     painted: () => paintLog,
     setDecorativeColour: (on) => void (plot.decorativeColour = on),
+    asked,
     sliders: (root) =>
       [...root.querySelectorAll("[data-slider]")].map((el) => {
         const props = sliderProps.get(Number(el.getAttribute("data-slider")));

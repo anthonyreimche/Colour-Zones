@@ -84,6 +84,13 @@ nodes on the centre line. An untouched module renders the photo bit for bit
 unchanged (the renderer leaves it out altogether), and the dock header's
 *Reset to defaults* gives that back.
 
+### Languages
+
+From 1.1.0, on Safelight 3.2.11 or newer, the panel follows Safelight's
+language: English, French, German, Simplified Chinese and Traditional Chinese.
+The translations are in `locales/`, keyed by the English text. Undo's step
+names stay in English, because they are saved with the edit.
+
 ### Tests
 
 ```bash
